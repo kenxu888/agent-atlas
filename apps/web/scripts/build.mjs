@@ -102,5 +102,8 @@ for (const name of ["index.html", "styles.css"]) {
   if (existsSync(srcPath)) copyFileSync(srcPath, join(dist, name));
 }
 writeFileSync(join(dist, "app.js"), output.join("\n"));
+if (!existsSync(join(dist, "initial.js"))) {
+  writeFileSync(join(dist, "initial.js"), "// Populated dynamically by agent-atlas ui when served locally.\n");
+}
 writeFileSync(join(dist, ".nojekyll"), "");
 console.log("Built apps/web/dist");

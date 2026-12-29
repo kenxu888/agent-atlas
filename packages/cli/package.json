@@ -19,9 +19,7 @@
     "@agent-atlas/core": "0.1.0",
     "@agent-atlas/auditor": "0.1.0",
     "@agent-atlas/atlas": "0.1.0",
-    "@agent-atlas/templates": "0.1.0",
-    "@agent-atlas/hooks": "0.1.0",
-    "@agent-atlas/mcp": "0.1.0"
+    "@agent-atlas/templates": "0.1.0"
   },
   "scripts": {
     "typecheck": "tsc -p tsconfig.json --noEmit",
