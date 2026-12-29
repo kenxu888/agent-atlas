@@ -2,7 +2,7 @@
   "name": "agent-atlas",
   "version": "0.1.0",
   "private": true,
-  "description": "Zero-dependency AI coding agent rules & skills converter (AGENTS.md, CLAUDE.md, Cursor, Copilot, Windsurf, Cline, Gemini CLI, Trae, Kiro, SKILL.md), token budget & conflict auditor, interactive scope simulator, dual-transport MCP server, and Liquid Glass workbench",
+  "description": "Zero-dependency 24-client AI coding agent rules & skills converter (Codex/AGENTS.md, CLAUDE.md, Cursor, Copilot, Windsurf, Cline, Gemini CLI, Antigravity, Trae, Kiro, WorkBuddy, Hermes/OpenClaw, DeepSeek, Qwen Code, Qoder, Comate, Junie, Augment, Kilo Code, Zed, Goose, Crush, Amazon Q, SKILL.md), 24-rule conflict & token budget auditor, interactive scope simulator, 20-client dual-transport MCP server, and Liquid Glass workbench",
   "license": "MIT",
   "homepage": "https://kenxu888.github.io/agent-atlas/",
   "repository": {
