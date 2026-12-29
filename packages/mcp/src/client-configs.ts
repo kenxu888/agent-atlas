@@ -14,6 +14,11 @@ const clients = [
   { id: "trae", label: "Trae", defaultPath: ".trae/mcp.json" },
   { id: "kiro", label: "Kiro", defaultPath: ".kiro/settings/mcp.json" },
   { id: "cherry-studio", label: "Cherry Studio", defaultPath: "Settings > MCP Servers > Import from JSON" },
+  { id: "workbuddy", label: "WorkBuddy / CodeBuddy", defaultPath: ".codebuddy/mcp.json" },
+  { id: "qoder", label: "Qoder / Lingma", defaultPath: ".qoder/mcp.json" },
+  { id: "comate", label: "Baidu Comate", defaultPath: ".comate/mcp.json" },
+  { id: "augment", label: "Augment Code", defaultPath: ".augment/mcp.json" },
+  { id: "kilo-code", label: "Kilo Code", defaultPath: ".kilocode/mcp.json" },
 ] as const;
 
 export type McpClientId = typeof clients[number]["id"];
@@ -65,9 +70,13 @@ function jsonConfig(id: McpClientId, command: string, args: string[], url?: stri
     case "cherry-studio":
       return { mcpServers: { [name]: url ? { type: "streamableHttp", url } : local } };
     case "roo-code":
+    case "kilo-code":
       return { mcpServers: { [name]: url ? { type: "streamable-http", url } : local } };
     case "claude-desktop":
     case "trae":
+    case "workbuddy":
+    case "qoder":
+    case "comate":
       return { mcpServers: { [name]: url ? { type: "http", url } : local } };
     default:
       return { mcpServers: { [name]: url ? { url } : local } };

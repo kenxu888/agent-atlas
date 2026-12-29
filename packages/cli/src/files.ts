@@ -1,24 +1,16 @@
 import { lstat, readdir, readFile } from "node:fs/promises";
 import { dirname, relative, resolve, sep } from "node:path";
-import { detectAgentFormat, type RuleFileInput } from "@agent-atlas/core";
+import { isKnownRulePath, type RuleFileInput } from "@agent-atlas/core";
 
 const ignored = new Set([".git", "node_modules", "dist", "build", ".next", "coverage"]);
-
-function isRule(path: string): boolean {
-  if (!/\.(?:mdc?|cursorrules|windsurfrules|clinerules)$/i.test(path)) return false;
-  // Core falls back to agents-md for arbitrary Markdown and non-rule files.
-  return /(?:^|\/)agents(?:\.override)?\.md$/i.test(path) ||
-    /(?:^|\/)\.agent-atlas\/rules\/[^/]+\.md$/i.test(path) ||
-    detectAgentFormat(path) !== "agents-md";
-}
 
 export async function collectExistingFiles(rootDir: string): Promise<string[]> {
   const files: string[] = [];
   async function walk(prefix: string) {
     for (const entry of await readdir(resolve(rootDir, prefix), { withFileTypes: true })) {
-      if (ignored.has(entry.name) || entry.isSymbolicLink()) continue;
+      if (entry.isSymbolicLink()) continue;
       const path = prefix + entry.name;
-      if (entry.isDirectory()) await walk(path + "/");
+      if (entry.isDirectory() && !ignored.has(entry.name.toLowerCase())) await walk(path + "/");
       else if (entry.isFile()) files.push(path);
     }
   }
@@ -36,7 +28,7 @@ async function readRules(rootDir: string, paths: Iterable<string>): Promise<Rule
 
 export async function scanWorkspace(rootDir: string) {
   const existingFiles = await collectExistingFiles(rootDir);
-  const files = await readRules(rootDir, existingFiles.filter(isRule));
+  const files = await readRules(rootDir, existingFiles.filter(isKnownRulePath));
   return { files, existingFiles };
 }
 
@@ -61,7 +53,7 @@ export async function loadTargets(cwd: string, targets: readonly string[], audit
       if (inputs.length === 1) return scanWorkspace(full);
       for (const file of await collectExistingFiles(full)) {
         const path = relativePath(cwd, resolve(full, file));
-        if (isRule(path)) paths.add(path);
+        if (isKnownRulePath(path)) paths.add(path);
         if (audit) existingFiles.add(path);
       }
     } else if (stat.isFile()) {
@@ -88,18 +80,25 @@ export async function loadTargets(cwd: string, targets: readonly string[], audit
 
 export async function canonicalFiles(cwd: string): Promise<RuleFileInput[]> {
   const entries = await readdir(cwd, { withFileTypes: true });
-  // AGENTS.md may itself be a generated sync target.
-  const prefix = ".agent-atlas/rules/";
-  if (entries.some(entry => entry.name === ".agent-atlas" && entry.isDirectory())) {
-    const parent = await readdir(resolve(cwd, ".agent-atlas"), { withFileTypes: true });
-    if (parent.some(entry => entry.name === "rules" && entry.isDirectory())) {
-      const rules = await readdir(resolve(cwd, prefix), { withFileTypes: true });
-      const paths = rules.filter(entry => entry.isFile() && /\.md$/i.test(entry.name))
-        .map(entry => prefix + entry.name).sort();
-      if (paths.length) return readRules(cwd, paths);
+  const sources: string[] = [];
+  // Check both directory entries before descending so neither can be a link.
+  for (const atlas of entries) {
+    if (!atlas.isDirectory() || atlas.name.toLowerCase() !== ".agent-atlas") continue;
+    const children = await readdir(resolve(cwd, atlas.name), { withFileTypes: true });
+    for (const rules of children) {
+      if (!rules.isDirectory() || rules.name.toLowerCase() !== "rules") continue;
+      const prefix = atlas.name + "/" + rules.name + "/";
+      for (const file of await collectExistingFiles(resolve(cwd, prefix))) {
+        const path = prefix + file;
+        if (/\.md$/i.test(file) && isKnownRulePath(path)) sources.push(path);
+      }
     }
   }
-  const single = "AGENTS.md";
-  if (entries.some(entry => entry.name === single && entry.isFile())) return readRules(cwd, [single]);
-  throw new Error("No canonical rules found. Provide .agent-atlas/rules/*.md or AGENTS.md.");
+  if (sources.length) return readRules(cwd, sources.sort());
+
+  // AGENTS.md may itself be a generated sync target.
+  const agents = entries.filter(entry => entry.isFile() && /^agents\.md$/i.test(entry.name))
+    .map(entry => entry.name).sort();
+  if (agents.length) return readRules(cwd, agents);
+  throw new Error("No canonical rules found. Provide .agent-atlas/rules/**/*.md or AGENTS.md.");
 }

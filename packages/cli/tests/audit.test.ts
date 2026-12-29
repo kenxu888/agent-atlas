@@ -18,6 +18,19 @@ describe("CLI options", () => {
     expect((await run(["convert", "--help"])).code).toBe(0);
   });
 
+  it("wraps the 24 client format IDs at 85 columns without splitting or reordering them", async () => {
+    const result = await fixture().run(["--help"]);
+    expect(result.code).toBe(0);
+    const lines = result.stdout.split("\n");
+    const section = lines.slice(lines.findIndex(line => line.startsWith("Client formats")),
+      lines.findIndex(line => line.startsWith("Default sync targets")));
+    expect(section.length).toBeGreaterThan(1);
+    for (const line of section) expect(line.length).toBeLessThanOrEqual(85);
+    const ids = section.join(" ").slice("Client formats".length).trim().split(/,\s+/);
+    expect(ids).toHaveLength(24);
+    expect(ids).toEqual(AGENT_FORMATS.map(format => format.id));
+  });
+
   it("prints the version to either a stream or callback", async () => {
     expect(CLI_VERSION).toBe("0.1.0");
     let stream = "";
@@ -42,12 +55,17 @@ describe("CLI options", () => {
 });
 
 describe("discovery", () => {
-  it("recognizes all clients, nested rules and aliases, without loading ordinary files", async () => {
+  it("recognizes all 24 clients, nested rules and aliases, without loading ordinary files", async () => {
     const rules = [
       ...AGENT_FORMATS.map(info => info.defaultPath),
       "lib/AGENTS.override.md", "lib/CLAUDE.local.md", ".claude/rules/test.md",
       ".cursor/rules/deep/check.mdc", ".github/instructions/lib.instructions.md", ".roo/rules/docs.md",
       ".cursorrules", ".windsurfrules", ".agent-atlas/rules/a.md",
+      ".agent/rules/style.md", ".codebuddy/rules.md", ".codebuddy/rules/test.md",
+      ".codebuddy/skills/review/SKILL.md", ".hermes/SOUL.md", "AGENTS.local.md",
+      ".lingma/rules/check.md", ".comate/rules/check.mdr", "lib/check.mdr",
+      ".junie/AGENTS.md", ".junie/guidelines/style.md", ".augment/rules/check.mdc",
+      ".augment-guidelines", ".augment-guidelines.md",
     ];
     const repo = fixture(Object.fromEntries(rules.map(path => [path, "Rule " + path])));
     repo.put("README.md", "Documentation");
@@ -61,7 +79,7 @@ describe("discovery", () => {
     const found = await discoverRuleFiles(repo.cwd);
     expect(found.map(file => file.path)).toEqual(rules.sort());
     expect(found.every(file => file.content === "Rule " + file.path)).toBe(true);
-    expect(new Set(found.map(file => detectAgentFormat(file.path))).size).toBe(10);
+    expect(new Set(found.map(file => detectAgentFormat(file.path))).size).toBe(24);
     expect(await collectExistingFiles(repo.cwd)).toEqual([...rules, "lib/example.ts", "README.md"].sort());
   });
 

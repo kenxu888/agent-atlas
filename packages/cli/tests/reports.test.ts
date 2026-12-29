@@ -1,5 +1,6 @@
 import { describe, expect, it } from "vitest";
 import { RULE_CATALOG } from "@agent-atlas/auditor";
+import { AGENT_FORMATS } from "@agent-atlas/core";
 import { fixture } from "./fixtures.js";
 
 const rules = {
@@ -9,6 +10,28 @@ const rules = {
   "repo/.windsurf/rules/task.md": "---\ntrigger: manual\n---\nRun npm test.",
   "repo/.agents/skills/review/SKILL.md": "---\nname: review\ndescription: Review changes\n---\nReview the diff.",
 };
+
+it("reports the same 24 formats across audit, budget, simulate, graph and diff", async () => {
+  const repo = fixture({ "before/README.md": "Documentation", "after/docs/guide.md": "Documentation" });
+  for (const { defaultPath, id } of AGENT_FORMATS) repo.put("after/" + defaultPath, "Review " + id);
+  const formats = AGENT_FORMATS.map(({ id }) => id).sort();
+  async function report(...args: string[]) {
+    const result = await repo.run([...args, "--format=json"]);
+    expect(result.code, result.stderr).toBe(0);
+    return JSON.parse(result.stdout);
+  }
+
+  expect((await report("audit", "after", "--fail-on=none")).summary.fileCount).toBe(24);
+  const { files } = await report("budget", "after");
+  expect(files.map((file: { format: string }) => file.format).sort()).toEqual(formats);
+  const sim = await report("simulate", "src/main.ts", "--dir=after", "--include-model");
+  expect(sim.activeClients.sort()).toEqual(formats);
+  const { nodes } = await report("graph", "after");
+  const clients = nodes.filter((node: { type: string }) => node.type === "client");
+  expect(clients.map((node: { format: string }) => node.format).sort()).toEqual(formats);
+  expect((await report("diff", "before", "after")).addedFiles)
+    .toEqual(AGENT_FORMATS.map(({ defaultPath }) => defaultPath).sort());
+});
 
 describe("simulate", () => {
   it("preserves all frontmatter field line numbers in JSON", async () => {

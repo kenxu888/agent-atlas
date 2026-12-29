@@ -1,4 +1,5 @@
 import { describe, expect, it } from "vitest";
+import { AGENT_FORMATS } from "@agent-atlas/core";
 import { createMcpServer, MCP_TOOLS } from "../src/index.js";
 
 const { handleRequest, handleMessage } = createMcpServer();
@@ -32,6 +33,20 @@ describe("JSON-RPC and MCP lifecycle", () => {
       if (tool.name !== "list_templates") {
         expect(tool.inputSchema.oneOf).toEqual([{ required: ["files"] }, { required: ["workspaceDir"] }]);
       }
+    }
+  });
+
+  it("advertises all 24 formats in every source, filter and target enum", () => {
+    const ids = AGENT_FORMATS.map(({ id }) => id);
+    expect(ids).toHaveLength(24);
+    const format = { type: "string", enum: ids };
+    for (const { name, inputSchema: { properties } } of MCP_TOOLS) {
+      if (name !== "list_templates") {
+        expect(properties.files).toMatchObject({ items: { properties: { format } } });
+      }
+      if (name === "simulate_file_scope") expect(properties.formats).toMatchObject({ items: format });
+      if (name === "sync_from_source") expect(properties.targets).toMatchObject({ items: format });
+      if (name === "convert_rules" || name === "list_templates") expect(properties.target).toEqual(format);
     }
   });
 

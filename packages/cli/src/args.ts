@@ -59,11 +59,27 @@ function usage(command: Command): string {
   return lines.join("\n");
 }
 
+function clientFormatLines(): string[] {
+  const label = "Client formats  ";
+  const lines: string[] = [];
+  let line = label;
+  for (const [index, id] of formats.entries()) {
+    const item = index === formats.length - 1 ? id : id + ",";
+    if (line.length + item.length > 85) {
+      lines.push(line.trimEnd());
+      line = " ".repeat(label.length);
+    }
+    line += item + " ";
+  }
+  lines.push(line.trimEnd());
+  return lines;
+}
+
 export function help(): string {
   return [
     "Agent Atlas  |  agent-atlas <command> [options]  |  --help (-h)  --version (-v)", "",
     ...Object.keys(commands).map(key => usage(key as Command)),
-    "", "Client formats  " + formats.join(", "),
+    "", ...clientFormatLines(),
     "Default sync targets  " + DEFAULT_TARGETS,
     "Default init templates  " + DEFAULT_TEMPLATES,
     "Convert, sync and init preview files until --write is supplied. --dry-run overrides --write.",
