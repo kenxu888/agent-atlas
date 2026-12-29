@@ -2,7 +2,10 @@ export type Locale = "zh" | "en";
 export type Severity = "error" | "warning" | "info";
 export type AgentFormat =
   | "agents-md" | "claude-md" | "cursor-mdc" | "copilot" | "windsurf"
-  | "cline" | "gemini-md" | "trae" | "kiro" | "skill-md";
+  | "cline" | "gemini-md" | "antigravity" | "trae" | "kiro"
+  | "workbuddy" | "hermes" | "deepseek-dsh" | "qwen-code" | "qoder"
+  | "comate" | "junie" | "augment" | "kilo-code" | "zed"
+  | "goose" | "crush" | "amazon-q" | "skill-md";
 export type RuleTriggerMode = "always" | "glob" | "manual" | "model-decision";
 export type DirectiveCategory =
   | "package-manager" | "language" | "test-framework" | "style" | "git"

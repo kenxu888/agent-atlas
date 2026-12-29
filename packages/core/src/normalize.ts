@@ -11,10 +11,7 @@ import type {
 
 const globFields: Partial<Record<AgentFormat, string[]>> = {
   "claude-md": ["paths", "globs"],
-  "cursor-mdc": ["globs"],
   copilot: ["applyTo"],
-  windsurf: ["globs"],
-  trae: ["globs"],
   kiro: ["fileMatchPattern"],
   "skill-md": ["triggers", "globs"],
 };
@@ -24,11 +21,18 @@ function readString(value: unknown): string | undefined {
 }
 
 function triggerMode(format: AgentFormat, data: Record<string, unknown>, scoped: boolean): RuleTriggerMode {
-  if (format === "windsurf") {
+  if (format === "windsurf" || format === "antigravity" || format === "qoder") {
     switch (data.trigger) {
       case "always_on": return "always";
       case "model_decision": return "model-decision";
       case "glob": case "manual": return data.trigger;
+    }
+  }
+  if (format === "augment") {
+    switch (data.type) {
+      case "always_apply": return "always";
+      case "agent_requested": return scoped ? "glob" : "model-decision";
+      case "manual": return "manual";
     }
   }
   if (format === "kiro") {
@@ -37,7 +41,7 @@ function triggerMode(format: AgentFormat, data: Record<string, unknown>, scoped:
       case "fileMatch": return "glob";
     }
   }
-  if (format === "cursor-mdc" || format === "trae") {
+  if (format === "cursor-mdc" || format === "trae" || format === "comate") {
     if (data.alwaysApply === true) return "always";
     if (!scoped && data.alwaysApply === false) return readString(data.description) ? "model-decision" : "manual";
   }
@@ -61,7 +65,8 @@ export function normalizeRuleFile(input: RuleFileInput): NormalizedRuleDoc {
     readString(data.title) ?? description ?? path.split("/").at(-1)!;
 
   const globs: string[] = [];
-  for (const field of globFields[format] ?? []) {
+  const fields = globFields[format] ?? (formatInfo(format).supportsGlobs ? ["globs"] : []);
+  for (const field of fields) {
     for (const glob of parseGlobs(data[field])) {
       if (globs.includes(glob)) continue;
       globs.push(glob);
