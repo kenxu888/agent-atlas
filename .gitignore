@@ -5,4 +5,5 @@ coverage/
 .DS_Store
 Thumbs.db
 !packages/action/dist/
+packages/action/dist/*
 !packages/action/dist/action.cjs
