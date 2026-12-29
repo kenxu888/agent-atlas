@@ -1,5 +1,6 @@
 import { request, type IncomingHttpHeaders } from "node:http";
 import { afterEach, describe, expect, it, vi } from "vitest";
+import { AGENT_FORMATS } from "@agent-atlas/core";
 import { startUiServer, type UiServerHandle, type UiServerOptions } from "../src/index.js";
 import { fixture } from "./fixtures.js";
 
@@ -179,9 +180,11 @@ describe("UI lifecycle", () => {
     expect((await fetchLocal(server, "/")).status).toBe(200);
   });
 
-  it("runs the ui command against a selected directory with --no-open", async () => {
+  it("preloads all 24 formats from the selected ui directory with --no-open", async () => {
     vi.stubGlobal("__AGENT_ATLAS_WEB_ASSETS__", assets);
-    const repo = fixture({ "AGENTS.md": "ignored", "client/CLAUDE.md": "client rules" });
+    const repo = fixture({ "AGENTS.md": "ignored", "client/README.md": "ignored" });
+    const files = AGENT_FORMATS.map(({ defaultPath, id }) => ({ path: defaultPath, content: id }));
+    for (const file of files) repo.put("client/" + file.path, file.content);
     const before = listeners();
     const result = await repo.run(["ui", "client", "--host=127.0.0.1", "--port=0", "--no-open"], {
       onUiServer(handle) { servers.push(handle); },
@@ -190,9 +193,9 @@ describe("UI lifecycle", () => {
     expect(listeners()).toEqual(before);
     const server = servers[0]!;
     expect(result.stdout).toContain(server.url);
-    expect(initialData((await fetchLocal(server, "/initial.js")).body)).toEqual({
-      files: [{ path: "CLAUDE.md", content: "client rules" }],
-    });
+    const initial = initialData((await fetchLocal(server, "/initial.js")).body);
+    expect(initial.files).toHaveLength(24);
+    expect(initial.files).toEqual(expect.arrayContaining(files));
   });
 
   it("rejects a public binding through the command line", async () => {

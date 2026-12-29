@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import { auditRuleFiles } from "@agent-atlas/auditor";
-import { convertRuleFiles } from "@agent-atlas/core";
+import { AGENT_FORMATS, convertRuleFiles, detectAgentFormat } from "@agent-atlas/core";
 import { renderTemplate, syncFromCanonical } from "@agent-atlas/templates";
 import { createMcpServer } from "../src/index.js";
 
@@ -28,6 +28,25 @@ function call(name: string, args?: unknown) {
 }
 
 describe("MCP tools", () => {
+  it.each(AGENT_FORMATS)("converts rules and renders templates for $id", ({ id }) => {
+    const { data } = call("convert_rules", { files, target: id, merge: true });
+    expect(data).toMatchObject({ target: id, files: [{ format: id }] });
+    expect(detectAgentFormat(data.files[0].path)).toBe(id);
+    expect(data.files[0].content).toContain("Enable strict checking.");
+    const { rendered } = call("list_templates", { target: id, renderId: "typescript" }).data;
+    expect(rendered.format).toBe(id);
+    expect(detectAgentFormat(rendered.path)).toBe(id);
+  });
+
+  it("previews a single sync to all 24 targets", () => {
+    const targets = AGENT_FORMATS.map(({ id }) => id);
+    const inputs = AGENT_FORMATS.map(({ id, defaultPath }) => ({ path: defaultPath, format: id, content: id }));
+    const { data } = call("sync_from_source", { files: inputs, targets, merge: true });
+    expect(data.sourceFiles).toEqual(inputs.map(file => file.path));
+    expect(data.files).toHaveLength(24);
+    expect(data.files.map((file: { path: string }) => detectAgentFormat(file.path))).toEqual(targets);
+  });
+
   it("audits budgets and honors ignoreRules, severity and locale", () => {
     const options = { alwaysOnBudget: 0, maxFileTokens: 1, totalBudget: 2,
       ignoreRules: ["AA-BUD-001"], minSeverity: "warning" as const };

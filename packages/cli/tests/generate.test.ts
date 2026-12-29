@@ -9,9 +9,9 @@ const source = "# Conventions\n\nRun npm test before review.";
 const scoped = '---\nglobs: "src/**/*.ts"\nalwaysApply: false\n---\n# Type checks\nRun npm test.';
 
 describe("convert", () => {
-  it.each(AGENT_FORMATS)("writes $id rules only with --write", async ({ id }) => {
-    const repo = fixture({ "AGENTS.md": source });
-    const args = ["convert", "AGENTS.md", "--to", id, "--out", "result"];
+  it.each(AGENT_FORMATS)("discovers Comate rules and writes $id only with --write", async ({ id }) => {
+    const repo = fixture({ "input/.comate/rules/check.mdr": source, "input/README.md": "ignored" });
+    const args = ["convert", "input", "--to", id, "--out", "result"];
     const preview = await repo.run(args);
     expect(preview.code).toBe(0);
     expect(preview.stdout).toContain(source);
@@ -23,7 +23,19 @@ describe("convert", () => {
     const file = files[0]!;
     expect(detectAgentFormat(file.path, file.content)).toBe(id);
     expect(file.content).toContain(source);
+    expect(file.content).not.toContain("ignored");
     expect(result.stdout).toContain("result/" + file.path);
+  });
+
+  it.each([
+    ["antigravity", "trigger: glob"], ["qoder", "trigger: glob"],
+    ["comate", "alwaysApply: false"], ["augment", "type: agent_requested"],
+  ])("preserves glob scope in native %s frontmatter", async (target, field) => {
+    const repo = fixture({ ".comate/rules/types.mdr": scoped });
+    const result = await repo.run(["convert", ".", "--to", target]);
+    expect(result.code).toBe(0);
+    expect(result.stdout).toContain(field);
+    expect(result.stdout).toContain("src/**/*.ts");
   });
 
   it("merges multiple inputs and allows recovery metadata on request", async () => {
@@ -36,6 +48,18 @@ describe("convert", () => {
     expect(plain.stdout).not.toContain("<!-- agent-atlas ");
     expect(plain.stderr).toContain("匹配范围");
     expect((await repo.run([...args, "--preserve-metadata"])).stdout).toContain("<!-- agent-atlas ");
+  });
+
+  it("scans multiple input directories without losing nested rule paths", async () => {
+    const repo = fixture({
+      "app/.goosehints": "Check the UI.", "lib/.comate/rules/types.mdr": "Check types.",
+      "lib/guide.md": "Documentation",
+    });
+    const result = await repo.run(["convert", "app", "lib", "--to=zed", "--merge"]);
+    expect(result.code).toBe(0);
+    expect(result.stdout).toContain("Check the UI.");
+    expect(result.stdout).toContain("Check types.");
+    expect(result.stdout).not.toContain("Documentation");
   });
 
   it("retains directory scope for a named nested rule and supports absolute in-tree output paths", async () => {
@@ -53,9 +77,24 @@ describe("convert", () => {
 });
 
 describe("sync", () => {
-  it("falls back to AGENTS.md for the four default clients when no direct Markdown sources exist", async () => {
+  it("discovers extensionless sources and writes a readable rule for each of the 24 targets", async () => {
+    const sources = [".augment-guidelines", ".goosehints", ".rules"];
+    const repo = fixture(Object.fromEntries(sources.map(path => ["input/" + path, "Follow " + path])));
+    const targets = AGENT_FORMATS.map(format => format.id);
+    const result = await repo.run(["sync", "input", "--targets", targets.join(","), "--merge", "--write", "--out=out"]);
+    expect(result.code).toBe(0);
+    const files = await discoverRuleFiles(repo.path("out"));
+    expect(files).toHaveLength(24);
+    expect(files.map(file => detectAgentFormat(file.path)).sort()).toEqual(targets.sort());
+    for (const file of files) {
+      expect(parseSyncHeader(file.content)?.sources).toEqual(sources);
+      for (const path of sources) expect(file.content).toContain("Follow " + path);
+    }
+  });
+
+  it("falls back to root AGENTS.md regardless of case when no canonical Markdown exists", async () => {
     const repo = fixture({
-      "AGENTS.md": source, ".agent-atlas/rules/other.txt": "ignored", ".agent-atlas/rules/sub/other.md": "ignored",
+      "aGeNtS.Md": source, ".agent-atlas/rules/sub/other.txt": "ignored", "lib/AGENTS.md": "ignored",
     });
     const preview = await repo.run(["sync"]);
     expect(preview.code).toBe(0);
@@ -66,7 +105,7 @@ describe("sync", () => {
     const files = await discoverRuleFiles(repo.path("generated"));
     expect(files.map(file => detectAgentFormat(file.path)).sort()).toEqual(["claude-md", "copilot", "cursor-mdc", "windsurf"]);
     const headers = files.map(file => parseSyncHeader(file.content));
-    expect(headers[0]?.sources).toEqual(["AGENTS.md"]);
+    expect(headers[0]?.sources).toEqual(["aGeNtS.Md"]);
     expect(headers.every(header => header?.hash === headers[0]?.hash)).toBe(true);
     expect(files.every(file => file.content.includes(source))).toBe(true);
   });
@@ -88,18 +127,45 @@ describe("sync", () => {
     }
   });
 
-  it("uses sorted canonical Markdown files and ignores unrelated or nested inputs", async () => {
+  it("merges top-level and nested canonical Markdown in path order, skipping links and generated files", async () => {
     const repo = fixture({
       "AGENTS.md": "exclude",
-      ".agent-atlas/rules/b.md": "# Second", ".agent-atlas/rules/a.md": "# First",
-      ".agent-atlas/rules/other.txt": "exclude", ".agent-atlas/rules/sub/other.md": "exclude",
+      ".agent-atlas/rules/z.md": "# Last", ".agent-atlas/rules/a.md": "# First",
+      ".agent-atlas/rules/frontend/ui.md": "# UI", ".agent-atlas/rules/frontend/common/base.MD": "# Base",
+      ".agent-atlas/rules/other.txt": "exclude", ".agent-atlas/rules/frontend/Dist/other.md": "exclude",
+      "../outside/linked.md": "exclude",
     });
+    symlinkSync(repo.path("../outside"), repo.path(".agent-atlas/rules/frontend/linked"), "junction");
     const result = await repo.run(["sync", "--targets", "claude-md, claude-md", "--merge", "--write"]);
     expect(result.code).toBe(0);
     const file = repo.read("CLAUDE.md");
-    expect(parseSyncHeader(file)?.sources).toEqual([".agent-atlas/rules/a.md", ".agent-atlas/rules/b.md"]);
-    expect(file).toContain("# First\n\n# Second");
+    expect(parseSyncHeader(file)?.sources).toEqual([
+      ".agent-atlas/rules/a.md", ".agent-atlas/rules/frontend/common/base.MD",
+      ".agent-atlas/rules/frontend/ui.md", ".agent-atlas/rules/z.md",
+    ]);
+    expect(file).toContain("# First\n\n# Base\n\n# UI\n\n# Last");
     expect(file).not.toContain("exclude");
+  });
+
+  it("prefers a nested-only canonical tree to root AGENTS.md and preserves its original spelling", async () => {
+    const path = ".Agent-Atlas/Rules/frontend/ui.md";
+    const repo = fixture({ [path]: "# UI", "AGENTS.md": "exclude" });
+    const result = await repo.run(["sync", "--targets=claude-md", "--merge", "--write"]);
+    expect(result.code).toBe(0);
+    const output = repo.read("CLAUDE.md");
+    expect(parseSyncHeader(output)?.sources).toEqual([path]);
+    expect(output).toContain("# UI");
+    expect(output).not.toContain("exclude");
+  });
+
+  it.each([".agent-atlas", ".agent-atlas/rules"])("does not follow a linked %s directory", async link => {
+    const repo = fixture({ "agents.md": source, "../outside/rules/frontend/ui.md": "exclude" });
+    if (link === ".agent-atlas/rules") mkdirSync(repo.path(".agent-atlas"));
+    symlinkSync(repo.path("../outside"), repo.path(link), "junction");
+    const result = await repo.run(["sync", "--targets=claude-md"]);
+    expect(result.code).toBe(0);
+    expect(result.stdout).toContain(source);
+    expect(result.stdout).not.toContain("exclude");
   });
 
   it("honors explicit sources, metadata, header removal, and dry-run precedence", async () => {

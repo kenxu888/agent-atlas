@@ -1,6 +1,6 @@
 import { readFileSync, readdirSync, realpathSync, statSync } from "node:fs";
 import { isAbsolute, join, relative, resolve, sep } from "node:path";
-import { detectAgentFormat, type RuleFileInput } from "@agent-atlas/core";
+import { isKnownRulePath, type RuleFileInput } from "@agent-atlas/core";
 import { InvalidParams } from "./schema.js";
 
 export interface McpServerOptions {
@@ -17,11 +17,6 @@ function confined(root: string, path: string): string {
     throw new InvalidParams("workspaceDir must stay inside the allowed root");
   }
   return path;
-}
-
-function isRule(path: string) {
-  return /(^|\/)agents(?:\.override)?\.md$/i.test(path) ||
-    canonical.test(path) || detectAgentFormat(path) !== "agents-md";
 }
 
 export function readWorkspace(allowedRoot: string, workspaceDir: string, sync: boolean) {
@@ -43,7 +38,7 @@ export function readWorkspace(allowedRoot: string, workspaceDir: string, sync: b
       }
     }
     visit(root, "");
-    let paths = existingFiles.filter(isRule).sort();
+    let paths = existingFiles.filter(isKnownRulePath).sort();
     if (sync) {
       // Avoid feeding already generated client rules back into a canonical sync.
       const sources = paths.filter(path => canonical.test(path));
