@@ -1,0 +1,123 @@
+name: Release
+
+on:
+  push:
+    tags: ["v*"]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: release-${{ github.ref }}
+  cancel-in-progress: false
+
+jobs:
+  portable:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+      - run: npm ci
+        env:
+          npm_config_replace_registry_host: always
+      - run: npm run build
+      - run: npm run package:portable
+      - uses: actions/upload-artifact@v4
+        with:
+          name: portable
+          if-no-files-found: error
+          path: |
+            dist/release/agent-atlas-*-portable.zip
+            dist/release/SHA256SUMS.txt
+
+  sea:
+    runs-on: ${{ matrix.os }}
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - os: windows-latest
+            target: win-x64
+            arch: x64
+          - os: macos-latest
+            target: macos-arm64
+            arch: arm64
+          - os: macos-15-intel
+            target: macos-x64
+            arch: x64
+          - os: ubuntu-latest
+            target: linux-x64
+            arch: x64
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 26
+          architecture: ${{ matrix.arch }}
+          cache: npm
+      - run: npm ci
+        env:
+          npm_config_replace_registry_host: always
+      - run: npm run build
+      - name: Build and test SEA (macOS runs codesign --force --sign - before archiving)
+        run: npm run package:sea -- --platform ${{ matrix.target }}
+      - uses: actions/upload-artifact@v4
+        with:
+          name: ${{ matrix.target }}
+          if-no-files-found: error
+          path: |
+            dist/release/agent-atlas-*-${{ matrix.target }}.*
+            dist/release/SHA256SUMS.txt
+
+  publish:
+    needs: [portable, sea]
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+      - uses: actions/download-artifact@v4
+        with:
+          path: artifacts
+      - name: Verify all archives and merge SHA256SUMS.txt
+        run: node scripts/release-files.mjs
+      - name: Publish GitHub Release
+        env:
+          GH_TOKEN: ${{ github.token }}
+        shell: bash
+        run: |
+          set -euo pipefail
+          tag="$GITHUB_REF_NAME"
+          if [[ "$GITHUB_REF_TYPE" != tag ]]; then
+            tag="v$(node -p "require('./package.json').version")"
+          fi
+          shopt -s nullglob
+          files=(dist/release/*.zip dist/release/*.tar.gz dist/release/SHA256SUMS.txt)
+          if [[ ${#files[@]} -ne 6 ]]; then
+            echo "Expected 6 release assets, found ${#files[@]}." >&2
+            exit 1
+          fi
+          for file in "${files[@]}"; do
+            if [[ ! -f "$file" ]]; then
+              echo "Missing release asset: $file" >&2
+              exit 1
+            fi
+          done
+          if gh release view "$tag" >/dev/null 2>&1; then
+            gh release upload "$tag" "${files[@]}" --clobber
+          else
+            gh release create "$tag" --target "$GITHUB_SHA" --generate-notes "${files[@]}"
+          fi
