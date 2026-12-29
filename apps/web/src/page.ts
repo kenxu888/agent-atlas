@@ -27,7 +27,7 @@ export function renderHeader(state: Workbench) {
   const { locale, theme, source, view } = state;
   const t = localeText(locale);
   const tabs: Record<View, string> = {
-    audit: t("审计与预算", "Audit & Budget"), convert: t("10 端转换与模板", "Convert & Templates"),
+    audit: t("审计与预算", "Audit & Budget"), convert: t("24 端转换与模板", "Convert & Templates"),
     atlas: t("作用域拓扑与模拟", "Scope Atlas"), diff: t("差异对比", "Diff"),
   };
   const sources: Source[] = Object.keys(presets) as Source[];
@@ -42,7 +42,7 @@ export function renderHeader(state: Workbench) {
       <label class="preset">${icon("layers")}<select id="preset" aria-label="${t("载入工作区", "Load workspace")}">
         ${sources.map(key => html`<option value="${key}" ${source === key ? "selected" : ""}>
           ${key === "local" ? t("本地仓库", "Local repository") : presets[key][locale]}</option>`)}
-      </select>${icon("down")}</label>
+      </select></label>
       <button class="language" data-action="language" title="${t("切换为英文", "Switch to Chinese")}" lang="zh-CN">
         <span class="${locale === "zh" ? "chosen" : ""}">中</span> / <span class="${locale === "en" ? "chosen" : ""}">EN</span>
       </button>

@@ -4,9 +4,30 @@ import { conversionState, templateState, type Workbench } from "./model.js";
 import { empty, heading, html, icon, localeText, number, pill, switchButton } from "./ui.js";
 
 const clients: Record<AgentFormat, [string, string]> = {
-  "agents-md": ["A", "AGENTS.md"], "claude-md": ["✳", "CLAUDE.md"], "cursor-mdc": ["◩", "Cursor .mdc"],
-  copilot: ["CP", "GitHub Copilot"], windsurf: ["W", "Windsurf"], cline: ["C", "Cline / Roo"],
-  "gemini-md": ["✦", "GEMINI.md"], trae: ["T", "Trae"], kiro: ["K", "Kiro"], "skill-md": ["S", "SKILL.md"],
+  "agents-md": ["A", "Codex / AGENTS.md"],
+  "claude-md": ["CL", "Claude Code"],
+  "cursor-mdc": ["CU", "Cursor .mdc"],
+  copilot: ["CP", "GitHub Copilot"],
+  windsurf: ["WS", "Windsurf"],
+  cline: ["CR", "Cline / Roo"],
+  "gemini-md": ["G", "Gemini CLI"],
+  antigravity: ["AG", "Antigravity"],
+  trae: ["T", "Trae"],
+  kiro: ["K", "Kiro"],
+  workbuddy: ["WB", "WorkBuddy / CodeBuddy"],
+  hermes: ["HO", "Hermes / OpenClaw"],
+  "deepseek-dsh": ["DS", "DeepSeek (dsh)"],
+  "qwen-code": ["QW", "Qwen Code"],
+  qoder: ["QL", "Qoder / Lingma"],
+  comate: ["BC", "Baidu Comate"],
+  junie: ["JB", "JetBrains Junie"],
+  augment: ["AC", "Augment Code"],
+  "kilo-code": ["KC", "Kilo Code"],
+  zed: ["Z", "Zed"],
+  goose: ["GO", "Goose"],
+  crush: ["X", "Crush"],
+  "amazon-q": ["AQ", "Amazon Q"],
+  "skill-md": ["SK", "SKILL.md"],
 };
 
 export function templatePreview(state: Workbench) {
@@ -52,6 +73,13 @@ export function renderConvert(state: Workbench) {
         ${switchButton("header", t("同步标头", "Sync header"), sync && header, !sync)}
       </div>
     </div>
+    <div class="target-tools" role="group" aria-label="${t("快速选择目标端", "Quick target selection")}">
+      <span class="target-tools-hint">${t("快捷选择", "Quick select")}</span>
+      <button class="subtle target-tool" data-action="target-set" data-value="all">${t("全选 (24)", "All (24)")}</button>
+      <button class="subtle target-tool" data-action="target-set" data-value="common">${t("常用 4 端", "Common 4")}</button>
+      <button class="subtle target-tool" data-action="target-set" data-value="cn">${t("国内主力", "CN Stack")}</button>
+      <button class="subtle target-tool" data-action="target-set" data-value="none">${t("清空", "Clear")}</button>
+    </div>
     <div class="bento">${AGENT_FORMATS.map(format => {
       const [mark, label] = clients[format.id];
       return pill("target", format.id, html`<span class="monogram">${mark}</span>
@@ -65,7 +93,6 @@ export function renderConvert(state: Workbench) {
       <div class="row">${heading("file", t("输出预览", "Output preview"), output.length)}<small>Σ ${number(tokens)} tokens</small></div>
       ${sync && files.length > 0 && html`<label class="source">${t("来源", "Source")}
         <select id="canonical">${files.map((file, i) => html`<option value="${i}" ${state.selected === i ? "selected" : ""}>${file.path}</option>`)}</select>
-        ${icon("down")}
       </label>`}
       ${current ? html`<div class="strip" id="preview-tabs">${output.map((file, i) => pill("preview", i, file.path, index === i))}</div>
         <div class="row"><span class="badge info">${current.format} · ${number(current.tokens)} tokens</span>

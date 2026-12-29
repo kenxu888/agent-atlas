@@ -3,7 +3,7 @@ import { AGENT_FORMATS, normalizePath, type RuleFileInput } from "@agent-atlas/c
 export const presets = {
   conflicts: { zh: "冲突与超预算示例", en: "Conflicts & overrun" },
   clean: { zh: "干净单体仓库", en: "Clean monorepo" },
-  clients: { zh: "多端 10 格式仓库", en: "All 10 formats" },
+  clients: { zh: "多端 24 格式仓库", en: "All 24 formats" },
   skills: { zh: "Skill + 规则混合", en: "Skills & rules" },
 };
 

@@ -1,5 +1,6 @@
 import { describe, expect, it } from "vitest";
 import ts from "typescript";
+import { AGENT_FORMATS } from "@agent-atlas/core";
 import {
   atlasState, createWorkbench, escapeHtml, renderPage, renderView, topologySvg, type View,
 } from "../src/index.js";
@@ -9,6 +10,16 @@ import { renderDialog } from "../src/page.js";
 import { html } from "../src/ui.js";
 
 const views: View[] = ["audit", "convert", "atlas", "diff"];
+const targetSets = [
+  { key: "all", targets: AGENT_FORMATS.map(format => format.id) },
+  { key: "common", targets: ["agents-md", "claude-md", "cursor-mdc", "copilot"] },
+  { key: "cn", targets: ["workbuddy", "deepseek-dsh", "qwen-code", "qoder", "trae", "comate"] },
+  { key: "none", targets: [] },
+] as const;
+const renderCombinations = targetSets.flatMap(selection =>
+  (["zh", "en"] as const).flatMap(locale =>
+    (["light", "dark"] as const).flatMap(theme =>
+      views.map(view => ({ selection, locale, theme, view })))));
 // Vitest replaces CSS modules with empty strings. Read original sources with
 // the same TypeScript host that the workspace uses for its in-process build.
 const sources = Object.fromEntries(ts.sys.readDirectory("src", undefined).map(file =>
@@ -60,7 +71,7 @@ describe("local browser contract", () => {
     expect(css).toContain("backdrop-filter");
     expect(css).toContain("prefers-reduced-motion");
     expect(css).toContain("tabular-nums");
-    expect(css).toContain("repeat(5,");
+    expect(css).toContain("repeat(4, minmax(0, 1fr));");
     expect(css.match(/{/g)?.length).toEqual(css.match(/}/g)?.length);
   });
 });
@@ -68,18 +79,16 @@ describe("local browser contract", () => {
 describe("glass controls and scrolling", () => {
   const css = sources["../src/styles.css"]!;
 
-  it("suppresses native arrows on both selects and supplies a single trailing chevron", () => {
-    const rule = css.match(/\.preset select,\s*\.source select\s*\{([^}]+)\}/)?.[1];
-    expect(rule).toMatch(/-webkit-appearance:\s*none;/);
-    expect(rule).toMatch(/\sappearance:\s*none;/);
+  it("keeps the browser-native arrow as the only select arrow", () => {
+    expect(css).not.toMatch(/\.preset select,\s*\.source select\s*\{[^}]*appearance\s*:/);
+    expect(css).not.toContain("-webkit-appearance: none");
     const state = createWorkbench();
     state.view = "convert";
     const page = renderPage(state).value;
     const selects = page.match(/<select\b[^>]*>[\s\S]*?<\/label>/g)!;
     expect(selects).toHaveLength(2);
     for (const select of selects) {
-      expect(select.match(/<svg\b/g)).toHaveLength(1);
-      expect(select).toMatch(/<\/select>\s*<svg /);
+      expect(select).not.toMatch(/<\/select>\s*<svg /);
     }
   });
 
@@ -212,16 +221,58 @@ describe("rendering the four views", () => {
     expect(JSON.stringify(state.files)).toBe(before);
   });
 
-  it("shows all ten targets, all ten templates and parameterized output", () => {
+  it("shows all 24 targets, all ten templates and parameterized output", () => {
     const state = createWorkbench();
     state.locale = "en";
     state.view = "convert";
     state.params.projectName = "Local sample";
     const page = renderView(state).value;
-    expect(page.match(/data-action="target"/g)).toHaveLength(10);
+    expect(page.match(/data-action="target"/g)).toHaveLength(24);
+    expect(page.match(/data-action="target-set"/g)).toHaveLength(4);
+    for (const action of ["all", "common", "cn", "none"]) {
+      expect(page).toContain(`data-action="target-set" data-value="${action}"`);
+    }
+    expect(page).toContain("All (24)");
+    expect(page).toContain("Common 4");
+    expect(page).toContain("CN Stack");
+    expect(page).toContain("Clear");
+    for (const format of AGENT_FORMATS) {
+      expect(page).toContain(`data-value="${format.id}"`);
+      expect(page).toContain(format.defaultPath);
+    }
     expect(page.match(/data-action="template"/g)).toHaveLength(10);
     expect(page).toContain("Local sample");
     expect(page).toContain("Copy output");
+  });
+
+  it("renders six domestic-stack previews after a CN target selection", () => {
+    const state = createWorkbench();
+    state.view = "convert";
+    state.targets = ["workbuddy", "deepseek-dsh", "qwen-code", "qoder", "trae", "comate"];
+    const page = renderView(state).value;
+    expect(page.match(/data-action="preview"/g)).toHaveLength(6);
+    expect(page).toContain("workbuddy");
+    expect(page).toContain("deepseek-dsh");
+    expect(page).toContain("qwen-code");
+    expect(page).toContain("qoder");
+    expect(page).toContain("trae");
+    expect(page).toContain("comate");
+  });
+
+  it.each(renderCombinations)("renders the 64-page combination safely", ({ selection, locale, theme, view }) => {
+    const state = createWorkbench();
+    state.targets = [...selection.targets];
+    state.locale = locale;
+    state.theme = theme;
+    state.view = view;
+    const page = renderPage(state).value;
+    expect(page).not.toMatch(/NaN|undefined|Infinity|\[object Object\]|\bon\w+=| style=/);
+    expect(page).toContain(`data-action="view" data-value="${view}" aria-pressed="true"`);
+    if (view === "convert") {
+      expect(page.match(/data-action="target"/g)).toHaveLength(24);
+      expect(page.match(/data-action="target-set"/g)).toHaveLength(4);
+      expect(page).toContain(locale === "zh" ? "快捷选择" : "Quick select");
+    }
   });
 
   it("updates the path, selected node and inspection panel together", () => {
