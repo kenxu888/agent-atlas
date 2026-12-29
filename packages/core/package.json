@@ -1,0 +1,20 @@
+{
+  "name": "@agent-atlas/core",
+  "version": "0.1.0",
+  "description": "Zero-dependency parser, normalizer, 10-client bidirectional converter, and bilingual token estimator for AI coding agent rules and skills",
+  "license": "MIT",
+  "type": "module",
+  "main": "./dist/index.js",
+  "types": "./dist/index.d.ts",
+  "exports": {
+    ".": {
+      "types": "./dist/index.d.ts",
+      "import": "./dist/index.js"
+    }
+  },
+  "scripts": {
+    "typecheck": "tsc -p tsconfig.json --noEmit",
+    "build": "tsc -p tsconfig.json",
+    "test": "vitest run --configLoader native"
+  }
+}

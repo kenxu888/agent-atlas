@@ -1,0 +1,35 @@
+{
+  "name": "agent-atlas",
+  "version": "0.1.0",
+  "private": true,
+  "description": "Zero-dependency AI coding agent rules & skills converter (AGENTS.md, CLAUDE.md, Cursor, Copilot, Windsurf, Cline, Gemini CLI, Trae, Kiro, SKILL.md), token budget & conflict auditor, interactive scope simulator, dual-transport MCP server, and Liquid Glass workbench",
+  "license": "MIT",
+  "homepage": "https://kenxu888.github.io/agent-atlas/",
+  "repository": {
+    "type": "git",
+    "url": "https://github.com/kenxu888/agent-atlas.git"
+  },
+  "bugs": {
+    "url": "https://github.com/kenxu888/agent-atlas/issues"
+  },
+  "type": "module",
+  "workspaces": [
+    "packages/*",
+    "apps/*"
+  ],
+  "scripts": {
+    "build": "npm run -w @agent-atlas/core build && npm run -w @agent-atlas/auditor build && npm run -w @agent-atlas/atlas build && npm run -w @agent-atlas/templates build && npm run -w @agent-atlas/hooks build && npm run -w @agent-atlas/mcp build && npm run -w @agent-atlas/cli build && npm run -w @agent-atlas/action build && npm run -w @agent-atlas/web build",
+    "typecheck": "npm run -w @agent-atlas/core build && npm run -w @agent-atlas/auditor build && npm run -w @agent-atlas/atlas build && npm run -w @agent-atlas/templates build && npm run --workspaces --if-present typecheck",
+    "test": "npm run -w @agent-atlas/core build && npm run -w @agent-atlas/auditor build && npm run -w @agent-atlas/atlas build && npm run -w @agent-atlas/templates build && npm run --workspaces --if-present test",
+    "check:bundle": "npm run build && git diff --exit-code packages/action/dist/action.cjs",
+    "build:standalone": "node scripts/build-standalone.mjs",
+    "package:portable": "node scripts/package-release.mjs --target portable",
+    "package:sea": "node scripts/package-release.mjs --target sea",
+    "test:release": "node scripts/run-release-tests.mjs"
+  },
+  "devDependencies": {
+    "@types/node": "^22.15.0",
+    "typescript": "^5.8.3",
+    "vitest": "^3.1.3"
+  }
+}

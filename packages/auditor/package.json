@@ -1,0 +1,23 @@
+{
+  "name": "@agent-atlas/auditor",
+  "version": "0.1.0",
+  "description": "Zero-dependency 24-rule conflict, token budget, glob scope, and clarity auditor for AI agent rules and skills",
+  "license": "MIT",
+  "type": "module",
+  "main": "./dist/index.js",
+  "types": "./dist/index.d.ts",
+  "exports": {
+    ".": {
+      "types": "./dist/index.d.ts",
+      "import": "./dist/index.js"
+    }
+  },
+  "dependencies": {
+    "@agent-atlas/core": "0.1.0"
+  },
+  "scripts": {
+    "typecheck": "tsc -p tsconfig.json --noEmit",
+    "build": "tsc -p tsconfig.json",
+    "test": "vitest run --configLoader native"
+  }
+}

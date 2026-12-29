@@ -1,0 +1,25 @@
+{
+  "name": "@agent-atlas/hooks",
+  "version": "0.1.0",
+  "description": "Zero-dependency Git pre-commit guard installer, cross-client rule drift detector, and CI workflow snippet generator",
+  "license": "MIT",
+  "type": "module",
+  "main": "./dist/index.js",
+  "types": "./dist/index.d.ts",
+  "exports": {
+    ".": {
+      "types": "./dist/index.d.ts",
+      "import": "./dist/index.js"
+    }
+  },
+  "dependencies": {
+    "@agent-atlas/core": "0.1.0",
+    "@agent-atlas/auditor": "0.1.0",
+    "@agent-atlas/templates": "0.1.0"
+  },
+  "scripts": {
+    "typecheck": "tsc -p tsconfig.json --noEmit",
+    "build": "tsc -p tsconfig.json",
+    "test": "vitest run --configLoader native"
+  }
+}

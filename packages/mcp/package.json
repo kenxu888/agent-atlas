@@ -1,0 +1,29 @@
+{
+  "name": "@agent-atlas/mcp",
+  "version": "0.1.0",
+  "description": "Zero-dependency stdio and local Streamable HTTP MCP server exposing agent-atlas rule audit, scope simulator, and converter tools",
+  "license": "MIT",
+  "type": "module",
+  "main": "./dist/index.js",
+  "types": "./dist/index.d.ts",
+  "bin": {
+    "agent-atlas-mcp": "./dist/bin.js"
+  },
+  "exports": {
+    ".": {
+      "types": "./dist/index.d.ts",
+      "import": "./dist/index.js"
+    }
+  },
+  "dependencies": {
+    "@agent-atlas/core": "0.1.0",
+    "@agent-atlas/auditor": "0.1.0",
+    "@agent-atlas/atlas": "0.1.0",
+    "@agent-atlas/templates": "0.1.0"
+  },
+  "scripts": {
+    "typecheck": "tsc -p tsconfig.json --noEmit",
+    "build": "tsc -p tsconfig.json",
+    "test": "vitest run --configLoader native"
+  }
+}
