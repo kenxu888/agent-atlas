@@ -148,6 +148,15 @@ it("runs the standalone CommonJS entry point and flushes all outputs before exit
   expect(readFileSync(env.GITHUB_STEP_SUMMARY, "utf8")).toContain("Agent Atlas 审计报告");
 });
 
+it("audits new rule paths and excludes ordinary Markdown in the standalone bundle", async () => {
+  const paths = [".rules", ".goosehints", "SOUL.md", "CODEBUDDY.md", ".dsh/AGENTS.md", ".comate/rules/a.mdr"];
+  const { env } = fixture(Object.fromEntries([...paths, "README.md", "docs/guide.md"].map(path => [path, "Run npm test."])));
+  const result = await runBundle({ ...env, INPUT_FAIL_ON: "none" });
+  expect(result.status).toBe(0);
+  const report: AuditReport = JSON.parse(readOutputs(env.GITHUB_OUTPUT)["report-json"]!);
+  expect(report.summary.fileCount).toBe(paths.length);
+});
+
 it("returns a single workflow error without a stack trace on invalid scan paths", async () => {
   const { env } = fixture();
   const result = await runBundle({ ...env, INPUT_PATH: "..", INPUT_FAIL_ON: "none" });

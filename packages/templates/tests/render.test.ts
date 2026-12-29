@@ -1,11 +1,11 @@
 /// <reference types="vitest/importMeta" />
 import {
-  AGENT_FORMATS, convertRuleFiles, estimateTokens, normalizeRuleFile, normalizeRuleWorkspace,
+  AGENT_FORMATS, convertRuleFiles, estimateTokens, isKnownRulePath, normalizeRuleFile, normalizeRuleWorkspace,
 } from "@agent-atlas/core";
 import { TEMPLATE_CATALOG, composeTemplates, getTemplate, renderTemplate } from "../src/index.js";
 import { updateSkillHeader } from "../src/compile.js";
 
-const { it, expect } = import.meta.vitest!;
+const { describe, it, expect } = import.meta.vitest!;
 
 it("uses English Markdown by default and derives the test script from the selected manager", () => {
   const file = renderTemplate("typescript", { packageManager: "pnpm" });
@@ -31,11 +31,12 @@ it.each(["en", "zh"] as const)("substitutes all three options in every %s templa
   }
 });
 
-it.each(AGENT_FORMATS)("renders every template in both languages for $id with native metadata", info => {
-  for (const template of TEMPLATE_CATALOG) {
+describe.each(AGENT_FORMATS)("$id", info => {
+  it.each(TEMPLATE_CATALOG)("renders $id in both languages with native metadata", template => {
     const en = renderTemplate(template.id, { target: info.id });
     const zh = renderTemplate(template.id, { target: info.id, locale: "zh" });
     expect(en.path).toBe(zh.path);
+    expect(isKnownRulePath(en.path)).toBe(true);
     for (const file of [en, zh]) {
       const { path, content } = file;
       const doc = normalizeRuleFile({ path, content });
@@ -44,6 +45,7 @@ it.each(AGENT_FORMATS)("renders every template in both languages for $id with na
       expect(doc.diagnostics).toEqual([]);
       expect(doc.title).toBe(file === en ? template.name : template.nameZh);
       expect(doc.globs).toEqual(info.supportsGlobs ? template.defaultGlobs : []);
+      expect(doc.trigger).toBe(info.supportsGlobs && template.defaultGlobs.length ? "glob" : info.defaultTrigger);
       expect(file.tokens).toBe(estimateTokens(content));
       expect(content).not.toContain("agent-atlas");
       if (info.id === "skill-md") {
@@ -52,7 +54,7 @@ it.each(AGENT_FORMATS)("renders every template in both languages for $id with na
         expect(doc.description).toBe(file === en ? template.description : template.descriptionZh);
       }
     }
-  }
+  });
 });
 
 it("allows scope overrides in either direction without changing catalog defaults", () => {
@@ -110,8 +112,8 @@ it("combines repeated sections once in first-use order on fixed Markdown paths",
   expect(combined.totalTokens).toBe(estimateTokens(combined.files[0]!.content));
 });
 
-it.each(["cursor-mdc", "claude-md", "copilot", "windsurf", "kiro", "skill-md"] as const)(
-  "supports scoped split output and explicit merging for %s", target => {
+it.each(AGENT_FORMATS.filter(info => info.supportsGlobs))(
+  "supports scoped split output and explicit merging for $id", ({ id: target }) => {
     const split = composeTemplates(ids, { target, merge: false });
     expect(split.files).toEqual(["python", "typescript"].map(id => renderTemplate(id, { target })));
     expect(new Set(split.files.map(file => file.path)).size).toBe(2);

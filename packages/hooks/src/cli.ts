@@ -1,4 +1,4 @@
-import { readFileSync, readdirSync, realpathSync } from "node:fs";
+import { lstatSync, readFileSync, readdirSync, realpathSync } from "node:fs";
 import { isAbsolute, relative, resolve, sep } from "node:path";
 import { parseArgs } from "node:util";
 import { AGENT_FORMATS, normalizePath, type AgentFormat, type Locale } from "@agent-atlas/core";
@@ -101,14 +101,23 @@ function existing(root: string, path: string): string | undefined {
 }
 
 function defaultSources(root: string): string[] {
-  const store = existing(root, ".agent-atlas/rules");
-  if (store) {
-    const sources = readdirSync(store, { withFileTypes: true })
-      .filter(entry => entry.isFile() && /\.md$/i.test(entry.name))
-      .map(entry => ".agent-atlas/rules/" + entry.name).sort();
-    if (sources.length) return sources;
+  const store = ".agent-atlas/rules";
+  // Check each ancestor before resolving paths so a linked store is never traversed.
+  for (const dir of [".agent-atlas", store]) {
+    if (!lstatSync(resolve(root, dir), { throwIfNoEntry: false })?.isDirectory()) return ["AGENTS.md"];
   }
-  return ["AGENTS.md"];
+  const sources: string[] = [];
+  function visit(prefix: string) {
+    const dir = inside(root, realpathSync(resolve(root, prefix)));
+    for (const entry of readdirSync(dir, { withFileTypes: true })) {
+      if (entry.isSymbolicLink()) continue;
+      const path = prefix + "/" + entry.name;
+      if (entry.isDirectory()) visit(path);
+      else if (entry.isFile() && /\.md$/i.test(entry.name)) sources.push(path);
+    }
+  }
+  visit(store);
+  return sources.length ? sources.sort() : ["AGENTS.md"];
 }
 
 function runDrift(args: string[], cwd: string, out: Output): number {

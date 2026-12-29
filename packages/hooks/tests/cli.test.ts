@@ -100,6 +100,51 @@ it("discovers canonical rules in sorted order and respects explicit sources and 
   }
 });
 
+it("uses a nested canonical rule before root AGENTS.md and detects edits to it", async () => {
+  const source = { path: ".agent-atlas/rules/sub/rule.md", content: "# Shared\nCheck changes." };
+  repo.put("AGENTS.md", "Fallback only.");
+  repo.put(source.path, source.content);
+  const plan = syncFromCanonical([source], { targets: ["antigravity"] });
+  for (const file of plan.files) repo.put(file.path, file.content);
+  const args = ["drift", "--targets=antigravity", "--format=json"];
+  const clean = await run(args);
+  expect(clean).toMatchObject({ code: 0, stderr: "" });
+  expect(JSON.parse(clean.stdout)).toMatchObject({
+    sourceFiles: [source.path], sourceHash: plan.sourceHash, summary: { inSync: 1 },
+  });
+  repo.put(source.path, source.content + "\nRun tests.");
+  const changed = await run(args);
+  expect(changed.code).toBe(1);
+  expect(JSON.parse(changed.stdout).summary.drifted).toBe(1);
+});
+
+it("sorts all canonical Markdown paths together and skips linked files and directories", async () => {
+  const store = ".agent-atlas/rules/";
+  const sources = ["sub.md", "sub/deep/a.MD", "sub/rule.md", "z.md"].map(path => ({
+    path: store + path, content: "# " + path,
+  }));
+  for (const file of [...sources].reverse()) repo.put(file.path, file.content);
+  repo.put(store + "sub/ignore.txt", "Ignored.");
+  const ignored = repo.put("other/extra.md", "Ignored.");
+  symlinkSync(join(repo.root, "other"), join(repo.root, store, "sub/link"), process.platform === "win32" ? "junction" : "dir");
+  if (process.platform !== "win32") symlinkSync(ignored, join(repo.root, store, "linked.md"));
+  const plan = syncFromCanonical(sources, { targets: ["qoder"], merge: true });
+  for (const file of plan.files) repo.put(file.path, file.content);
+  const result = await run(["drift", "--targets=qoder", "--merge", "--format=json"]);
+  expect(result).toMatchObject({ code: 0, stderr: "" });
+  expect(JSON.parse(result.stdout)).toMatchObject({ sourceFiles: plan.sourceFiles, sourceHash: plan.sourceHash });
+});
+
+it.each([".agent-atlas", ".agent-atlas/rules"])("ignores a linked %s when selecting default sources", async path => {
+  repo.put("AGENTS.md", "# Fallback");
+  repo.put("other/rules/extra.md", "# Ignored");
+  if (path === ".agent-atlas/rules") mkdirSync(join(repo.root, ".agent-atlas"));
+  const target = path === ".agent-atlas" ? "other" : "other/rules";
+  symlinkSync(join(repo.root, target), join(repo.root, path), process.platform === "win32" ? "junction" : "dir");
+  const result = await run(["drift", "--format=json"]);
+  expect(JSON.parse(result.stdout).sourceFiles).toEqual(["AGENTS.md"]);
+});
+
 it("rejects traversal and directory links leaving the selected repository", async () => {
   const dir = join(repo.root, "selected");
   mkdirSync(dir);
