@@ -1,6 +1,6 @@
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { mount } from "../src/entry.js";
-import { auditState, createWorkbench, diffState } from "../src/index.js";
+import { auditState, conversionState, createWorkbench, diffState } from "../src/index.js";
 
 // Event targets for the Node test environment. Markup itself is exercised in render.test.ts.
 class ElementDouble {
@@ -190,6 +190,17 @@ describe("browser event binding", () => {
     click("view", "convert");
     click("target", "kiro");
     expect(state.targets).toContain("kiro");
+    click("target-set", "all");
+    expect(state.targets).toHaveLength(24);
+    click("target-set", "common");
+    expect(state.targets).toEqual(["agents-md", "claude-md", "cursor-mdc", "copilot"]);
+    click("target-set", "cn");
+    expect(state.targets).toEqual(["workbuddy", "deepseek-dsh", "qwen-code", "qoder", "trae", "comate"]);
+    expect(conversionState(state).output).toHaveLength(6);
+    expect(conversionState(state).current?.format).toBe("workbuddy");
+    expect(conversionState(state).current?.content).toContain("Workspace rules");
+    click("target-set", "none");
+    expect(state.targets).toEqual([]);
     const project = new Input("");
     project.name = "projectName";
     project.value = "<Local>";

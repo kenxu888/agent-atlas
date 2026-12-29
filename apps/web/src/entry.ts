@@ -1,4 +1,4 @@
-import type { AgentFormat } from "@agent-atlas/core";
+import { AGENT_FORMATS, type AgentFormat } from "@agent-atlas/core";
 import type { TemplateId } from "@agent-atlas/templates";
 import {
   addFile, applyTemplate, atlasState, auditState, conversionState, createWorkbench, deleteFile, simulationState,
@@ -257,6 +257,12 @@ export function mount(state = createWorkbench(undefined, {
       }
       case "mode": state.mode = value as Workbench["mode"]; state.preview = 0; break;
       case "target": state.targets = toggle(state.targets, value as AgentFormat); state.preview = 0; break;
+      case "target-set":
+        state.targets = value === "all" ? AGENT_FORMATS.map(format => format.id) :
+          value === "common" ? ["agents-md", "claude-md", "cursor-mdc", "copilot"] :
+          value === "cn" ? ["workbuddy", "deepseek-dsh", "qwen-code", "qoder", "trae", "comate"] : [];
+        state.preview = 0;
+        break;
       case "header":
       case "merge": state[action] = !state[action]; state.preview = 0; break;
       case "preview": state.preview = index; break;

@@ -73,7 +73,10 @@ export function renderHero(audit: AuditState, locale: Locale) {
 
 const formatMarks: Record<AgentFormat, string> = {
   "agents-md": "A", "claude-md": "CL", "cursor-mdc": "CU", copilot: "GH", windsurf: "W",
-  cline: "CR", "gemini-md": "G", trae: "T", kiro: "K", "skill-md": "S",
+  cline: "CR", "gemini-md": "G", antigravity: "AG", trae: "T", kiro: "K",
+  workbuddy: "WB", hermes: "HO", "deepseek-dsh": "DS", "qwen-code": "QW", qoder: "QL",
+  comate: "BC", junie: "JB", augment: "AC", "kilo-code": "KC", zed: "Z", goose: "GO",
+  crush: "X", "amazon-q": "AQ", "skill-md": "S",
 };
 
 export function fileTabs(state: Workbench, audit: AuditState) {

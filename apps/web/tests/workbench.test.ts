@@ -17,13 +17,13 @@ describe("workspace sources", () => {
     expect(loadPreset("conflicts")[0]!.content).not.toBe("");
   });
 
-  it("loads a clean monorepo and detects each of the 10 native formats", () => {
+  it("loads a clean monorepo and detects each of the 24 native formats", () => {
     const state = createWorkbench();
     switchWorkspace(state, "clean");
     expect(auditState(state).report).toMatchObject({ grade: "A", score: 100, findings: [] });
     switchWorkspace(state, "clients");
     const { formatCounts } = auditState(state).workspace;
-    expect(Object.keys(formatCounts)).toHaveLength(10);
+    expect(Object.keys(formatCounts)).toHaveLength(24);
     for (const { id } of AGENT_FORMATS) expect(formatCounts[id]).toBe(1);
   });
 
