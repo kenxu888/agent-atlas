@@ -1,0 +1,58 @@
+name: "Agent Atlas"
+description: "Audit AI agent rules and skills for conflicting instructions, broken links, invalid globs, and token budget overruns."
+branding:
+  icon: "compass"
+  color: "blue"
+
+inputs:
+  path:
+    description: "Relative directory to audit inside the checked-out workspace."
+    default: "."
+  locale:
+    description: "Report language (en or zh)."
+    default: "en"
+  fail-on:
+    description: "Lowest severity that fails the check (error, warning, or none)."
+    default: "error"
+  always-on-budget:
+    description: "Token budget for rules that always apply."
+    default: "4000"
+  max-file-tokens:
+    description: "Token limit for an individual rule file."
+    default: "1500"
+  total-budget:
+    description: "Total token budget for all scanned rules."
+    default: "10000"
+  ignore-rules:
+    description: "Comma-separated audit rule IDs to ignore."
+    default: ""
+  comment-pr:
+    description: "Create or update one audit comment on pull requests."
+    default: "true"
+  github-token:
+    description: "Token with permission to comment on pull requests. Defaults to GITHUB_TOKEN from the environment."
+    default: ""
+
+outputs:
+  score:
+    description: "Audit score out of 100."
+  grade:
+    description: "Letter grade for the audit."
+  errors:
+    description: "Number of errors."
+  warnings:
+    description: "Number of warnings."
+  infos:
+    description: "Number of informational findings."
+  conflicts:
+    description: "Number of rule conflicts."
+  always-on-tokens:
+    description: "Estimated tokens in always-on rules."
+  total-tokens:
+    description: "Estimated tokens across all rules."
+  report-json:
+    description: "Complete JSON audit report."
+
+runs:
+  using: "node20"
+  main: "packages/action/dist/action.cjs"
