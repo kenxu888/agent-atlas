@@ -102,8 +102,15 @@ export function resolveGitHooksDir(repoDir: string): string {
 const rulePatterns = [
   "AGENTS.md", "AGENTS.override.md", "CLAUDE.md", "CLAUDE.local.md", "GEMINI.md", "SKILL.md",
   ".cursorrules", ".windsurfrules", ".clinerules", "copilot-instructions.md", "*.instructions.md", "*.mdc",
-  ...[".agent-atlas/rules", ".cursor/rules", ".claude/rules", ".github/instructions", ".windsurf/rules",
-    ".clinerules", ".roo/rules", ".trae/rules", ".kiro/steering"].map(dir => dir + "/**/*.md"),
+  "CODEBUDDY.md", ".codebuddy/rules.md", "SOUL.md", ".hermes/SOUL.md", "AGENTS.local.md", ".dsh/AGENTS.md",
+  "QWEN.md", "*.mdr", ".junie/guidelines.md", ".junie/AGENTS.md", ".augment/rules/**/*.mdc",
+  ".augment-guidelines", ".augment-guidelines.md", ".rules", ".goosehints", "CRUSH.md",
+  ...[
+    ".agent-atlas/rules", ".cursor/rules", ".claude/rules", ".github/instructions", ".windsurf/rules",
+    ".clinerules", ".roo/rules", ".agents/rules", ".agent/rules", ".trae/rules", ".kiro/steering",
+    ".codebuddy/rules", ".qoder/rules", ".lingma/rules", ".comate/rules", ".junie/rules", ".junie/guidelines",
+    ".augment/rules", ".kilocode/rules", ".amazonq/rules",
+  ].map(dir => dir + "/**/*.md"),
 ];
 
 export function buildHookBlock(options: HookInstallOptions = {}): string {

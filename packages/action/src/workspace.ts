@@ -1,6 +1,6 @@
 import { readdirSync, readFileSync, realpathSync, statSync } from "node:fs";
 import { isAbsolute, join, relative, resolve, sep, win32 } from "node:path";
-import { detectAgentFormat, type RuleFileInput } from "@agent-atlas/core";
+import { detectAgentFormat, isKnownRulePath, type RuleFileInput } from "@agent-atlas/core";
 
 const skipped = new Set([".git", "node_modules", "dist", "build", ".next", "coverage"]);
 
@@ -39,9 +39,8 @@ export function scanWorkspace(directory: string, prefix: string) {
         if (!skipped.has(entry.name)) visit(full, path + "/");
       } else if (entry.isFile()) {
         existingFiles.push(path);
+        if (!isKnownRulePath(prefix + path)) continue;
         const format = detectAgentFormat(prefix + path);
-        // Core also uses agents-md as its fallback for unrecognized file names.
-        if (format === "agents-md" && !/^agents(?:\.override)?\.md$/i.test(entry.name)) continue;
         rules.push({ path, format, content: readFileSync(full, "utf8") });
       }
     }

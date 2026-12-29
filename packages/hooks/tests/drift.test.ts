@@ -36,7 +36,7 @@ it("accounts for all five statuses in compiler order with stale hashes taking pr
   expect(report.entries.every(entry => entry.expectedHash === plan.sourceHash)).toBe(true);
 });
 
-it("recognizes all clients including YAML, normalizes separators and ignores duplicate targets", () => {
+it("recognizes all 24 clients across line endings and path separators, ignoring duplicate targets", () => {
   const targets = AGENT_FORMATS.map(format => format.id);
   const files = syncFromCanonical(canonical, { targets }).files;
   const repo = files.map(file => ({
@@ -45,8 +45,26 @@ it("recognizes all clients including YAML, normalizes separators and ignores dup
   })).reverse();
   const report = detectRuleDrift(canonical, repo, { targets: [...targets, "copilot"] });
   expect(report.hasDrift).toBe(false);
-  expect(report.entries).toHaveLength(10);
-  expect(report.summary.inSync).toBe(10);
+  expect(report.entries).toHaveLength(24);
+  expect(report.entries.map(entry => entry.format)).toEqual(targets);
+  expect(report.summary.inSync).toBe(24);
+});
+
+it("distinguishes local edits from a changed canonical source across all 24 formats", () => {
+  const targets = AGENT_FORMATS.map(format => format.id);
+  const { files, sourceHash } = syncFromCanonical(canonical, { targets });
+  const edited = files.map(file => ({ ...file, content: file.content + "Local edit.\n" }));
+  const local = detectRuleDrift(canonical, edited, { targets });
+  expect(local.hasDrift).toBe(true);
+  expect(local.summary.modified).toBe(24);
+
+  const next = [{ path: "AGENTS.md", content: "# Base\nReview tests.\n" }];
+  const stale = detectRuleDrift(next, files, { targets });
+  expect(stale.hasDrift).toBe(true);
+  expect(stale.summary.drifted).toBe(24);
+  expect(stale.entries).toEqual(files.map(({ path, format }) => ({
+    path, format, status: "drifted", expectedHash: stale.sourceHash, actualHash: sourceHash,
+  })));
 });
 
 it.each([false, true])("compares split and merged sources with metadata and localized output (merge=%s)", merge => {

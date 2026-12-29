@@ -1,5 +1,5 @@
 import {
-  estimateTokens, normalizeRuleWorkspace, parseFrontmatter,
+  detectAgentFormat, estimateTokens, normalizePath, normalizeRuleWorkspace, parseFrontmatter,
   type AgentFormat, type ConversionNote, type ConvertedFile, type Locale, type RuleFileInput,
 } from "@agent-atlas/core";
 import { compileRules } from "./compile.js";
@@ -102,11 +102,20 @@ export function extractSyncHeaderHash(content: string): string | undefined {
 
 // AGENTS.md may itself be one of the targets. A previous banner is generated
 // metadata and must not become part of the next hash or the next rule body.
-function canonicalInput(input: RuleFileInput): RuleFileInput {
-  if (!input.content.includes("<!-- agent-atlas-sync ")) return input;
-  const match = readSyncHeader(input.content);
-  if (!match) return input;
-  return { ...input, content: input.content.slice(0, match.start) + input.content.slice(match.end) };
+function canonicalInput({ path, content, format }: RuleFileInput): RuleFileInput {
+  if (content.includes("<!-- agent-atlas-sync ")) {
+    const match = readSyncHeader(content);
+    if (match) content = content.slice(0, match.start) + content.slice(match.end);
+  }
+  const store = ".agent-atlas/rules/";
+  path = normalizePath(path);
+  if (!format && path.toLowerCase().startsWith(store)) {
+    // A neutral filename lets core check frontmatter before reserved names like AGENTS.md.
+    // With no recognized fields, use the native path relative to the canonical store.
+    const inferred = detectAgentFormat("rule.md", content);
+    format = inferred === "agents-md" ? detectAgentFormat(path.slice(store.length), content) : inferred;
+  }
+  return { path, content, format };
 }
 
 export function syncFromCanonical(
@@ -123,10 +132,6 @@ export function syncFromCanonical(
     " hash=" + sourceHash + " -->\n";
   const plan: SyncPlanResult = { sourceHash, sourceFiles: paths, files: [], notes: [], totalTokens: 0 };
 
-  for (const doc of workspace.docs) {
-    // The canonical rule store is not a client directory scope like apps/web/AGENTS.md.
-    if (doc.format === "agents-md" && doc.path.startsWith(".agent-atlas/rules/")) doc.directory = "";
-  }
   for (const target of new Set(options.targets)) {
     const result = compileRules(workspace, {
       target, merge: options.merge, locale: options.locale,

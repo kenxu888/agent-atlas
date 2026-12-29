@@ -1,5 +1,5 @@
 name: "Agent Atlas"
-description: "Audit AI agent rules and skills for conflicting instructions, broken links, invalid globs, and token budget overruns."
+description: "Audit rules and skills in 24 AI coding agent formats for conflicts, broken links, invalid globs, and token budget overruns."
 branding:
   icon: "compass"
   color: "blue"

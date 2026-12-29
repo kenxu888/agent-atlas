@@ -43,22 +43,60 @@ it("never follows linked directories, cycles or linked rule files during discove
   expect(scan.rules.map(rule => rule.path)).toEqual(["AGENTS.md"]);
 });
 
-it("discovers all ten formats, nested rules and legacy files without auditing arbitrary Markdown", () => {
+it("discovers all 24 formats, nested rules and legacy files without auditing arbitrary Markdown", () => {
   const paths = [
     ...AGENT_FORMATS.map(format => format.defaultPath),
     "app/AGENTS.override.md", "app/CLAUDE.local.md", ".claude/rules/nested/tasks.md",
     ".cursor/rules/nested/main.mdc", ".cursorrules", ".windsurfrules", "app/.clinerules",
     ".roo/rules/ui.md", ".github/instructions/ui.instructions.md", "nested/SKILL.md",
+    ".agent-atlas/rules/shared.md", ".codebuddy/rules.md", ".hermes/SOUL.md", "app/AGENTS.local.md",
+    ".lingma/rules/ui/a.md", ".comate/rules/a.mdr", "app/review.mdr", ".junie/AGENTS.md",
+    ".augment/rules/ui/a.mdc", ".augment-guidelines", ".agent/rules/ui/a.md", ".codebuddy/skills/review/SKILL.md",
   ];
-  const other = ["README.md", "docs/a.md", ".cursor/notes.md", "src/app.ts", "test.txt"];
+  const other = [
+    "README.md", "docs/guide.md", ".cursor/notes.md", ".junie/notes.md", ".codebuddy/notes.md",
+    ".agent-atlas/README.md", "docs/rules.md", ".comate/rules/a.txt", "src/app.ts", "test.txt",
+  ];
   const skipped = [".git", "node_modules", "dist", "build", ".next", "coverage"];
   const excluded = skipped.flatMap(name => [name + "/AGENTS.md", "app/" + name + "/file.txt"]);
   const { root } = fixture(Object.fromEntries([...paths, ...other, ...excluded].map(path => [path, "Run npm test."])));
   const scan = scanWorkspace(root, "");
   expect(scan.rules.map(rule => rule.path).sort()).toEqual(paths.sort());
-  expect(new Set(scan.rules.map(rule => rule.format))).toEqual(new Set(AGENT_FORMATS.map(format => format.id)));
+  const formats = new Map(scan.rules.map(rule => [rule.path, rule.format]));
+  expect(AGENT_FORMATS).toHaveLength(24);
+  for (const { id, defaultPath } of AGENT_FORMATS) expect(formats.get(defaultPath), defaultPath).toBe(id);
   expect(scan.existingFiles.sort()).toEqual([...paths, ...other].sort());
   expect(scan.rules.every(rule => rule.content === "Run npm test.")).toBe(true);
+});
+
+it.each([
+  [".dsh", "AGENTS.md", "deepseek-dsh"],
+  [".junie", "AGENTS.md", "junie"],
+  [".augment/rules", "nested/a.mdc", "augment"],
+  [".comate/rules", "a.mdr", "comate"],
+  [".agent-atlas/rules", "shared.md", "agents-md"],
+  [".lingma/rules", "ui/a.md", "qoder"],
+] as const)("uses the %s prefix to classify %s as %s while retaining scan-relative paths", (dir, path, format) => {
+  const content = "Run npm test.";
+  const { root } = fixture({ [dir + "/" + path]: content });
+  expect(scanWorkspace(join(root, dir), dir + "/").rules).toEqual([{ path, format, content }]);
+});
+
+it("recognizes five new client formats inside the selected subdirectory", async () => {
+  const formats = {
+    ".dsh/AGENTS.md": "deepseek-dsh", "SOUL.md": "hermes", "CODEBUDDY.md": "workbuddy",
+    "QWEN.md": "qwen-code", ".comate/rules/ui.mdr": "comate",
+  };
+  const dir = "packages/ui";
+  const { root, env } = fixture({
+    "AGENTS.md": "Outside the selected directory.",
+    "packages/ui/README.md": "Ordinary Markdown.",
+    ...Object.fromEntries(Object.keys(formats).map(path => [dir + "/" + path, "Run npm test."])),
+  });
+  const scan = scanWorkspace(join(root, dir), dir + "/");
+  expect(Object.fromEntries(scan.rules.map(rule => [rule.path, rule.format]))).toEqual(formats);
+  expect(await runAction({ env: { ...env, INPUT_PATH: dir } })).toBe(0);
+  expect(JSON.parse(readOutputs(env.GITHUB_OUTPUT)["report-json"]!).summary.fileCount).toBe(5);
 });
 
 it("uses scan-relative inventories for links but workspace-relative annotation paths", async () => {

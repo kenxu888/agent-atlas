@@ -11,16 +11,16 @@ const glob_js_1 = __load("core/glob.js");
 const normalize_js_1 = __load("core/normalize.js");
 const tokens_js_1 = __load("core/tokens.js");
 const windModes = { always: "always_on", glob: "glob", manual: "manual", "model-decision": "model_decision" };
-const directoryFormats = ["agents-md", "gemini-md"];
+const augmentModes = { always: "always_apply", glob: "agent_requested", manual: "manual", "model-decision": "agent_requested" };
 function slugify(value) {
     const slug = value.toLowerCase().replace(/[^\p{L}\p{N}]+/gu, "-").replace(/^-|-$/g, "");
-    if (["agents", "claude", "gemini", "skill", "copilot-instructions"].includes(slug))
+    if ((0, formats_js_1.isKnownRulePath)(slug + ".md"))
         return slug + "-rules";
     return slug || "rules";
 }
 function stem(doc) {
     const filename = doc.path.split("/").at(-1);
-    return doc.skillName ?? (doc.title !== filename ? doc.title : filename.replace(/(?:\.instructions)?\.mdc?$/i, ""));
+    return doc.skillName ?? (doc.title !== filename ? doc.title : filename.replace(/(?:\.instructions)?\.md[cr]?$/i, ""));
 }
 function sameScope(a, b) {
     return a.trigger === b.trigger && a.globs.length === b.globs.length &&
@@ -107,23 +107,24 @@ function directoryScope(settings) {
     return directory;
 }
 function destination(target, rule, slug, merge) {
-    const info = (0, formats_js_1.formatInfo)(target);
+    const { defaultPath } = (0, formats_js_1.formatInfo)(target);
     const directory = directoryScope(rule);
-    const inherit = directoryFormats.includes(target) || (rule.inheritedClaude && target === "claude-md");
-    if (inherit && directory && !merge)
-        return directory + "/" + info.defaultPath;
+    if (!merge && directory && (target !== "claude-md" || rule.inheritedClaude) &&
+        (0, glob_js_1.isDirectoryScoped)({ format: target, directory })) {
+        const scopedPath = directory + "/" + defaultPath;
+        if ((0, formats_js_1.detectAgentFormat)(scopedPath) === target)
+            return scopedPath;
+    }
     switch (target) {
-        case "agents-md":
-        case "gemini-md": return info.defaultPath;
-        case "claude-md": return rule.globs.length && !merge ? ".claude/rules/" + slug + ".md" : info.defaultPath;
-        case "copilot": return rule.globs.length && !merge ? ".github/instructions/" + slug + ".instructions.md" : info.defaultPath;
-        case "cursor-mdc": return ".cursor/rules/" + slug + ".mdc";
-        case "windsurf": return ".windsurf/rules/" + slug + ".md";
-        case "trae": return ".trae/rules/" + slug + ".md";
-        case "kiro": return ".kiro/steering/" + slug + ".md";
-        case "cline": return merge ? ".clinerules" : ".clinerules/" + slug + ".md";
+        case "claude-md": return rule.globs.length && !merge ? ".claude/rules/" + slug + ".md" : defaultPath;
+        case "copilot": return rule.globs.length && !merge ? ".github/instructions/" + slug + ".instructions.md" : defaultPath;
+        case "cline":
+            if (merge)
+                return ".clinerules";
+            break;
         case "skill-md": return ".agents/skills/" + slug + "/SKILL.md";
     }
+    return defaultPath.replace(/\/rules(?=\.mdc?$)/, "/" + slug);
 }
 function groupRules(rules, { target, merge = false }) {
     const groups = new Map();
@@ -146,30 +147,36 @@ function groupRules(rules, { target, merge = false }) {
 function nativeSettings(target, path, source, title, slug) {
     const { trigger, globs } = source;
     const description = source.description;
-    if (path.endsWith("/" + (0, formats_js_1.formatInfo)(target).defaultPath) && (directoryFormats.includes(target) || target === "claude-md")) {
+    if (path.endsWith("/" + (0, formats_js_1.formatInfo)(target).defaultPath)) {
         return { trigger: "glob", globs: [path.slice(0, path.lastIndexOf("/")) + "/**"] };
     }
     switch (target) {
-        case "agents-md":
-        case "gemini-md":
-        case "cline": return { trigger: "always", globs: [] };
         case "copilot":
         case "claude-md":
             return path === (0, formats_js_1.formatInfo)(target).defaultPath ? { trigger: "always", globs: [] } :
                 { trigger: "glob", globs };
         case "cursor-mdc":
         case "trae":
+        case "comate":
             if (trigger === "manual")
                 return { trigger, globs: [] };
             if (trigger === "model-decision")
                 return { trigger, globs: [], description: description ?? title };
             return { trigger, globs, description };
         case "kiro": return { trigger: trigger === "model-decision" ? "manual" : trigger, globs };
-        case "windsurf": return { trigger, globs, description };
+        case "windsurf":
+        case "antigravity":
+        case "qoder": return { trigger, globs, description };
+        case "augment":
+            return {
+                trigger: augmentModes[trigger] === "agent_requested" ? (globs.length ? "glob" : "model-decision") : trigger,
+                globs, description,
+            };
         case "skill-md": return {
             trigger: globs.length ? "glob" : "model-decision", globs, description: description ?? title,
             skillName: source.skillName ?? slug,
         };
+        default: return { trigger: "always", globs: [] };
     }
 }
 function renderHeader(target, settings, annotation) {
@@ -178,6 +185,7 @@ function renderHeader(target, settings, annotation) {
     switch (target) {
         case "cursor-mdc":
         case "trae":
+        case "comate":
             fields.description = description ?? "";
             fields.globs = globs;
             fields.alwaysApply = trigger === "always";
@@ -191,7 +199,13 @@ function renderHeader(target, settings, annotation) {
                 fields.applyTo = globs.join(", ");
             break;
         case "windsurf":
-            fields.trigger = windModes[trigger];
+        case "antigravity":
+        case "qoder":
+        case "augment":
+            if (target === "augment")
+                fields.type = augmentModes[trigger];
+            else
+                fields.trigger = windModes[trigger];
             fields.globs = globs;
             fields.description = description ?? "";
             break;
@@ -392,6 +406,7 @@ function extractDirectives(body, file, format, bodyStartLine = 1) {
 Object.defineProperty(exports, "__esModule", { value: true });
 exports.AGENT_FORMATS = void 0;
 exports.formatInfo = formatInfo;
+exports.isKnownRulePath = isKnownRulePath;
 exports.detectAgentFormat = detectAgentFormat;
 const text_js_1 = __load("core/text.js");
 const frontmatter_js_1 = __load("core/frontmatter.js");
@@ -399,16 +414,30 @@ function metadata(id, label, labelZh, defaultPath, supportsGlobs, defaultTrigger
     return { id, label, labelZh, defaultPath, supportsFrontmatter: supportsGlobs, supportsGlobs, defaultTrigger };
 }
 exports.AGENT_FORMATS = [
-    metadata("agents-md", "AGENTS.md", "通用代理规则", "AGENTS.md", false),
+    metadata("agents-md", "Codex / AGENTS.md", "Codex / 通用代理规则", "AGENTS.md", false),
     metadata("claude-md", "Claude Code", "Claude Code 规则", "CLAUDE.md", true),
     metadata("cursor-mdc", "Cursor", "Cursor 规则", ".cursor/rules/rules.mdc", true),
     metadata("copilot", "GitHub Copilot", "GitHub Copilot 指令", ".github/copilot-instructions.md", true),
     metadata("windsurf", "Windsurf", "Windsurf 规则", ".windsurf/rules/rules.md", true),
     metadata("cline", "Cline / Roo Code", "Cline / Roo Code 规则", ".clinerules/rules.md", false),
     metadata("gemini-md", "Gemini CLI", "Gemini CLI 规则", "GEMINI.md", false),
+    metadata("antigravity", "Antigravity", "Antigravity 规则", ".agents/rules/rules.md", true),
     metadata("trae", "Trae", "Trae 规则", ".trae/rules/rules.md", true),
     metadata("kiro", "Kiro", "Kiro 引导规则", ".kiro/steering/rules.md", true),
-    metadata("skill-md", "Agent Skills", "代理技能", ".agents/skills/rules/SKILL.md", true, "model-decision"),
+    metadata("workbuddy", "WorkBuddy / CodeBuddy", "WorkBuddy / CodeBuddy 规则", "CODEBUDDY.md", false),
+    metadata("hermes", "Hermes / OpenClaw", "Hermes / OpenClaw 契约", "SOUL.md", false),
+    metadata("deepseek-dsh", "DeepSeek (dsh)", "DeepSeek Agent 规则", ".dsh/AGENTS.md", false),
+    metadata("qwen-code", "Qwen Code", "Qwen Code 规则", "QWEN.md", false),
+    metadata("qoder", "Qoder / Lingma", "Qoder / 通义灵码规则", ".qoder/rules/rules.md", true),
+    metadata("comate", "Baidu Comate", "文心快码 Comate 规则", ".comate/rules/rules.md", true),
+    metadata("junie", "JetBrains Junie", "JetBrains Junie 规则", ".junie/guidelines.md", false),
+    metadata("augment", "Augment Code", "Augment Code 规则", ".augment/rules/rules.md", true),
+    metadata("kilo-code", "Kilo Code", "Kilo Code 规则", ".kilocode/rules/rules.md", false),
+    metadata("zed", "Zed", "Zed 规则", ".rules", false),
+    metadata("goose", "Goose", "Goose 规则", ".goosehints", false),
+    metadata("crush", "Crush", "Crush 规则", "CRUSH.md", false),
+    metadata("amazon-q", "Amazon Q", "Amazon Q 规则", ".amazonq/rules/rules.md", false),
+    metadata("skill-md", "Agent Skills", "代理技能 (SKILL.md)", ".agents/skills/rules/SKILL.md", true, "model-decision"),
 ];
 function formatInfo(format) {
     const info = exports.AGENT_FORMATS.find(entry => entry.id === format);
@@ -417,36 +446,67 @@ function formatInfo(format) {
     return info;
 }
 const names = new Map([
-    ["agents.md", "agents-md"], ["agents.override.md", "agents-md"],
-    ["claude.md", "claude-md"], ["claude.local.md", "claude-md"],
+    ...exports.AGENT_FORMATS.filter(meta => !meta.defaultPath.includes("/"))
+        .map(meta => [meta.defaultPath.toLowerCase(), meta.id]),
+    ["agents.override.md", "agents-md"], ["claude.local.md", "claude-md"],
     [".cursorrules", "cursor-mdc"], ["copilot-instructions.md", "copilot"],
     [".windsurfrules", "windsurf"], [".clinerules", "cline"],
-    ["gemini.md", "gemini-md"], ["skill.md", "skill-md"],
+    ["agents.local.md", "deepseek-dsh"], ["skill.md", "skill-md"],
+    [".augment-guidelines", "augment"], [".augment-guidelines.md", "augment"],
 ]);
 const folders = new Map([
     [".cursor/rules", "cursor-mdc"], [".github/instructions", "copilot"],
     [".claude/rules", "claude-md"], [".windsurf/rules", "windsurf"],
     [".clinerules", "cline"], [".roo/rules", "cline"],
+    [".agents/rules", "antigravity"], [".agent/rules", "antigravity"],
     [".trae/rules", "trae"], [".kiro/steering", "kiro"],
+    [".codebuddy/rules", "workbuddy"], [".qoder/rules", "qoder"],
+    [".lingma/rules", "qoder"], [".comate/rules", "comate"],
+    [".junie/rules", "junie"], [".junie/guidelines", "junie"],
+    [".augment/rules", "augment"], [".kilocode/rules", "kilo-code"],
+    [".amazonq/rules", "amazon-q"], [".agent-atlas/rules", "agents-md"],
 ]);
-function detectAgentFormat(path, content = "") {
+function formatFromPath(path) {
+    if (/[\\/]$/.test(path))
+        return undefined;
     const parts = (0, text_js_1.normalizePath)(path).toLowerCase().split("/");
     const name = parts.pop();
+    const parent = parts.at(-1);
+    if (name === "agents.md" || name === "agents.override.md") {
+        if (parent === ".dsh")
+            return "deepseek-dsh";
+        if (parent === ".junie")
+            return "junie";
+    }
+    if (parent === ".junie" && name === "guidelines.md")
+        return "junie";
+    if (parent === ".codebuddy" && name === "rules.md")
+        return "workbuddy";
     const exact = names.get(name);
     if (exact)
         return exact;
-    if (name.endsWith(".mdc"))
-        return "cursor-mdc";
-    if (name.endsWith(".instructions.md"))
+    if (name.endsWith(".mdr") && name.length > 4)
+        return "comate";
+    if (name.endsWith(".instructions.md") && name.length > ".instructions.md".length)
         return "copilot";
-    if (name.endsWith(".md")) {
-        for (let i = parts.length - 1; i >= 0; i--) {
-            const pair = i + 1 < parts.length ? folders.get(parts[i] + "/" + parts[i + 1]) : undefined;
-            const format = pair ?? folders.get(parts[i]);
-            if (format)
-                return format;
-        }
+    const mdc = name.endsWith(".mdc") && name.length > 4;
+    if (!mdc && !(name.endsWith(".md") && name.length > 3))
+        return undefined;
+    for (let i = parts.length - 1; i >= 0; i--) {
+        const pair = i + 1 < parts.length ? folders.get(parts[i] + "/" + parts[i + 1]) : undefined;
+        const format = pair ?? folders.get(parts[i]);
+        if (format)
+            return mdc && format !== "augment" ? "cursor-mdc" : format;
     }
+    return mdc ? "cursor-mdc" : undefined;
+}
+function isKnownRulePath(path) {
+    return formatFromPath(path) !== undefined;
+}
+function detectAgentFormat(path, content = "") {
+    const format = formatFromPath(path);
+    if (format)
+        return format;
     const data = (0, frontmatter_js_1.parseFrontmatter)(content)?.data;
     if (data) {
         if ("applyTo" in data)
@@ -459,6 +519,8 @@ function detectAgentFormat(path, content = "") {
             return "claude-md";
         if ("name" in data && ("description" in data || "triggers" in data))
             return "skill-md";
+        if (data.type === "always_apply" || data.type === "agent_requested" || data.type === "manual")
+            return "augment";
         if ("alwaysApply" in data || "globs" in data)
             return "cursor-mdc";
     }
@@ -777,7 +839,10 @@ function matchGlobs(patterns, filePath) {
     return testPatterns(patterns, filePath);
 }
 function isDirectoryScoped(doc) {
-    return doc.format === "agents-md" || doc.format === "gemini-md" ||
+    return (doc.format === "agents-md" && !/(^|\/)\.agent-atlas\/rules(?:\/|$)/i.test(doc.directory)) ||
+        doc.format === "gemini-md" ||
+        doc.format === "qwen-code" || doc.format === "crush" ||
+        (doc.format === "workbuddy" && !/(^|\/)\.codebuddy(?:$|\/rules(?:\/|$))/i.test(doc.directory)) ||
         (doc.format === "claude-md" && !/(^|\/)\.claude\/rules(?:\/|$)/i.test(doc.directory));
 }
 function evaluateRuleScope(doc, filePath, options) {
@@ -921,10 +986,7 @@ const text_js_1 = __load("core/text.js");
 const tokens_js_1 = __load("core/tokens.js");
 const globFields = {
     "claude-md": ["paths", "globs"],
-    "cursor-mdc": ["globs"],
     copilot: ["applyTo"],
-    windsurf: ["globs"],
-    trae: ["globs"],
     kiro: ["fileMatchPattern"],
     "skill-md": ["triggers", "globs"],
 };
@@ -932,12 +994,19 @@ function readString(value) {
     return typeof value === "string" ? value.trim() || undefined : undefined;
 }
 function triggerMode(format, data, scoped) {
-    if (format === "windsurf") {
+    if (format === "windsurf" || format === "antigravity" || format === "qoder") {
         switch (data.trigger) {
             case "always_on": return "always";
             case "model_decision": return "model-decision";
             case "glob":
             case "manual": return data.trigger;
+        }
+    }
+    if (format === "augment") {
+        switch (data.type) {
+            case "always_apply": return "always";
+            case "agent_requested": return scoped ? "glob" : "model-decision";
+            case "manual": return "manual";
         }
     }
     if (format === "kiro") {
@@ -947,7 +1016,7 @@ function triggerMode(format, data, scoped) {
             case "fileMatch": return "glob";
         }
     }
-    if (format === "cursor-mdc" || format === "trae") {
+    if (format === "cursor-mdc" || format === "trae" || format === "comate") {
         if (data.alwaysApply === true)
             return "always";
         if (!scoped && data.alwaysApply === false)
@@ -971,7 +1040,8 @@ function normalizeRuleFile(input) {
     const title = sections.find(section => section.heading)?.heading ?? skillName ??
         readString(data.title) ?? description ?? path.split("/").at(-1);
     const globs = [];
-    for (const field of globFields[format] ?? []) {
+    const fields = globFields[format] ?? ((0, formats_js_1.formatInfo)(format).supportsGlobs ? ["globs"] : []);
+    for (const field of fields) {
         for (const glob of (0, glob_js_1.parseGlobs)(data[field])) {
             if (globs.includes(glob))
                 continue;
@@ -2907,13 +2977,19 @@ function parseSyncHeader(content) {
 function extractSyncHeaderHash(content) {
     return parseSyncHeader(content)?.hash;
 }
-function canonicalInput(input) {
-    if (!input.content.includes("<!-- agent-atlas-sync "))
-        return input;
-    const match = readSyncHeader(input.content);
-    if (!match)
-        return input;
-    return { ...input, content: input.content.slice(0, match.start) + input.content.slice(match.end) };
+function canonicalInput({ path, content, format }) {
+    if (content.includes("<!-- agent-atlas-sync ")) {
+        const match = readSyncHeader(content);
+        if (match)
+            content = content.slice(0, match.start) + content.slice(match.end);
+    }
+    const store = ".agent-atlas/rules/";
+    path = (0, core_1.normalizePath)(path);
+    if (!format && path.toLowerCase().startsWith(store)) {
+        const inferred = (0, core_1.detectAgentFormat)("rule.md", content);
+        format = inferred === "agents-md" ? (0, core_1.detectAgentFormat)(path.slice(store.length), content) : inferred;
+    }
+    return { path, content, format };
 }
 function syncFromCanonical(sourceFiles, options) {
     const inputs = sourceFiles.map(canonicalInput);
@@ -2924,10 +3000,6 @@ function syncFromCanonical(sourceFiles, options) {
     const header = "<!-- agent-atlas-sync source=" + paths.map(sourceLabel).join(",") +
         " hash=" + sourceHash + " -->\n";
     const plan = { sourceHash, sourceFiles: paths, files: [], notes: [], totalTokens: 0 };
-    for (const doc of workspace.docs) {
-        if (doc.format === "agents-md" && doc.path.startsWith(".agent-atlas/rules/"))
-            doc.directory = "";
-    }
     for (const target of new Set(options.targets)) {
         const result = (0, compile_js_1.compileRules)(workspace, {
             target, merge: options.merge, locale: options.locale,
@@ -3285,9 +3357,9 @@ function scanWorkspace(directory, prefix) {
             }
             else if (entry.isFile()) {
                 existingFiles.push(path);
-                const format = (0, core_1.detectAgentFormat)(prefix + path);
-                if (format === "agents-md" && !/^agents(?:\.override)?\.md$/i.test(entry.name))
+                if (!(0, core_1.isKnownRulePath)(prefix + path))
                     continue;
+                const format = (0, core_1.detectAgentFormat)(prefix + path);
                 rules.push({ path, format, content: (0, node_fs_1.readFileSync)(full, "utf8") });
             }
         }

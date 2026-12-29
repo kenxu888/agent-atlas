@@ -26,12 +26,12 @@ it("hashes the original text including line endings and trailing whitespace", ()
   expect(computeContentHash("hello")).toBe(computeContentHash("hel" + "lo"));
 });
 
-it("compiles one canonical source to all ten clients deterministically with exact final token totals", () => {
+it("compiles AGENTS.md to all 24 clients deterministically with exact final token totals", () => {
   const plan = syncFromCanonical([canonical], { targets });
   expect(plan).toEqual(syncFromCanonical([canonical], { targets }));
-  expect(plan.files).toHaveLength(10);
+  expect(plan.files).toHaveLength(24);
   expect(plan.files.map(file => file.format)).toEqual(targets);
-  expect(new Set(plan.files.map(file => file.path)).size).toBe(10);
+  expect(new Set(plan.files.map(file => file.path)).size).toBe(targets.length);
   expect(plan.sourceFiles).toEqual(["AGENTS.md"]);
   expect(plan.sourceHash).toBe(computeContentHash(canonical.content));
   const parsed = normalizeRuleWorkspace(plan.files.map(({ path, content }) => ({ path, content })));
@@ -44,6 +44,7 @@ it("compiles one canonical source to all ten clients deterministically with exac
     expect(doc.body).toBe(header + "\n" + canonical.content);
     expect(doc.title).toBe("Build checks");
     expect(file.sourceHash).toBe(plan.sourceHash);
+    expect(parseSyncHeader(file.content)).toEqual({ sources: ["AGENTS.md"], hash: plan.sourceHash });
     expect(extractSyncHeaderHash(file.content)).toBe(file.sourceHash);
     expect(file.tokens).toBe(estimateTokens(file.content));
     expect(file.content).not.toContain("agent-atlas {");
@@ -112,6 +113,35 @@ it.each(AGENT_FORMATS.filter(info => info.supportsGlobs))(
     expect(extractSyncHeaderHash("\uFEFF" + file.content.replace(/\n/g, "\r\n"))).toBe(result.sourceHash);
   },
 );
+
+it.each(["cursor-mdc", "antigravity"] as const)(
+  "keeps the globs of a canonical AGENTS.md when syncing to %s", target => {
+    const source = { ...scoped, path: ".agent-atlas/rules/AGENTS.md" };
+    const plan = syncFromCanonical([source], { targets: [target] });
+    const { path, content } = plan.files[0]!;
+    expect(normalizeRuleFile({ path, content })).toMatchObject({
+      format: target, trigger: "glob", globs: ["src/**/*.{ts,tsx}", "!src/vendor/**"], diagnostics: [],
+    });
+    expect(parseSyncHeader(content)).toEqual({ sources: [source.path], hash: plan.sourceHash });
+  },
+);
+
+it.each(["", "---\ndescription: Review changes\n---\n"])(
+  "keeps the native skill trigger without scope fields in the canonical store (%#)", header => {
+    const source = { path: ".agent-atlas/rules/review/SKILL.md", content: header + "# Review\nCheck changes." };
+    const plan = syncFromCanonical([source], { targets: ["antigravity"] });
+    expect(normalizeRuleFile(plan.files[0]!).trigger).toBe("model-decision");
+  },
+);
+
+it("infers triggers inside the canonical store while respecting explicit source formats", () => {
+  const source = { path: ".agent-atlas\\rules\\ui.md", content: "---\ntrigger: manual\n---\n# UI\nCheck focus." };
+  const options = { targets: ["qoder"] } as const;
+  const inferred = syncFromCanonical([source], options);
+  expect(normalizeRuleFile(inferred.files[0]!)).toMatchObject({ trigger: "manual", diagnostics: [] });
+  const explicit = syncFromCanonical([{ ...source, format: "agents-md" }], options);
+  expect(normalizeRuleFile(explicit.files[0]!)).toMatchObject({ trigger: "always", globs: [] });
+});
 
 it("handles multiple canonical files as global rules in the rule store and deduplicates target clients", () => {
   const inputs = [

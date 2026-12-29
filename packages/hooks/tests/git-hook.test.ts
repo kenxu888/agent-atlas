@@ -4,6 +4,7 @@ import {
   chmodSync, existsSync, linkSync, mkdirSync, readFileSync, readdirSync, statSync, symlinkSync, writeFileSync,
 } from "node:fs";
 import { join, relative } from "node:path";
+import { AGENT_FORMATS } from "@agent-atlas/core";
 import {
   HOOK_MARKER_END, HOOK_MARKER_START, buildHookBlock, checkGitHookStatus, installGitHook,
   resolveGitHooksDir, uninstallGitHook,
@@ -199,7 +200,7 @@ it("rejects unsupported hook names, invalid thresholds and multiline or empty co
   expect(readdirSync(dir)).toEqual([]);
 });
 
-it("uses Git's index to match staged root rules, nested rules and skills, ignoring unrelated edits", () => {
+it("matches staged paths for all 24 formats and their aliases without matching ordinary files", () => {
   const script = buildHookBlock({ stagedOnly: true, command: "exit 9" });
   expect(script).toContain("if git diff --cached --quiet --");
   expect(script).toContain('elif [ "$?" -eq 1 ]; then\n  (\n    exit 9\n  ) || exit $?');
@@ -218,8 +219,12 @@ it("uses Git's index to match staged root rules, nested rules and skills, ignori
   expect(git("init", "--template=", "--quiet")).toBe(0);
   const diff = () => git("diff", "--cached", "--quiet", "--", ...paths);
   repo.put("AGENTS.md", "unstaged");
-  repo.put("docs/guide.md", "ordinary");
-  expect(git("add", "docs/guide.md")).toBe(0);
+  const unrelated = [
+    "README.md", "docs/guide.md", "docs/rules.md", ".junie/notes.md", ".codebuddy/other.md",
+    ".agents/rules/data.json", ".amazonq/rules-old/a.md", "docs/a.mdr.txt",
+  ];
+  for (const path of unrelated) repo.put(path, "ordinary");
+  expect(git("add", "--", ...unrelated)).toBe(0);
   expect(diff()).toBe(0);
   if (process.platform !== "win32") {
     const shell = () => spawnSync("sh", ["-c", script + "\necho after"], { cwd: repo.root, env, encoding: "utf8" });
@@ -227,13 +232,23 @@ it("uses Git's index to match staged root rules, nested rules and skills, ignori
     expect(git("add", "AGENTS.md")).toBe(0);
     expect(shell().status).toBe(9);
   }
-  for (const path of [
-    "AGENTS.md", "app/CLAUDE.md", ".agent-atlas/rules/ui.md", ".cursor/rules/use.mdc",
-    ".github/copilot-instructions.md", "packages/.kiro/steering/nested/rule.md", ".agents/skills/build/SKILL.md",
-  ]) {
-    expect(git("read-tree", "--empty")).toBe(0);
-    repo.put(path, "rule");
-    expect(git("add", "--", path)).toBe(0);
-    expect(diff(), path).toBe(1);
-  }
+  const rules = [
+    ...AGENT_FORMATS.map(format => format.defaultPath),
+    "app/CLAUDE.md", ".agent-atlas/rules/ui.md", ".cursor/rules/use.mdc",
+    "packages/.kiro/steering/nested/rule.md", ".agents/skills/build/SKILL.md",
+    "app/codebuddy.md", ".codebuddy/rules/nested/ui.md", ".codebuddy/rules.md", ".hermes/SOUL.md",
+    "app/AGENTS.local.md", "app/.dsh/AGENTS.md", "app/QWEN.md", ".qoder/rules/ui/a.md",
+    ".lingma/rules/ui/a.md", ".comate/rules/ui/a.md", ".comate/rules/a.mdr", "app/custom.mdr",
+    ".junie/AGENTS.md", ".junie/rules/ui/a.md", ".junie/guidelines/ui/a.md",
+    ".augment/rules/ui/a.md", ".augment/rules/ui/a.mdc", ".augment-guidelines", ".augment-guidelines.md",
+    ".kilocode/rules/ui/a.md", "app/.rules", "app/.goosehints", "app/CRUSH.md", ".amazonq/rules/ui/a.md",
+    ".agents/rules/ui/a.md", ".agent/rules/ui/a.md", ".codebuddy/skills/build/SKILL.md",
+  ];
+  for (const path of rules) repo.put(path, "rule");
+  expect(git("add", "--", ".")).toBe(0);
+  expect(diff()).toBe(1);
+  // Ask Git for the full match set so a single matching rule cannot mask a missing pathspec.
+  expect(git("diff", "--cached", "--name-only", "-z", "--output=matched", "--", ...paths)).toBe(0);
+  const matched = readFileSync(join(repo.root, "matched"), "utf8");
+  expect(matched.split("\0").filter(Boolean).sort()).toEqual(rules.sort());
 });
