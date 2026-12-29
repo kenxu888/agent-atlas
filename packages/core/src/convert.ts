@@ -1,4 +1,4 @@
-import { formatInfo } from "./formats.js";
+import { detectAgentFormat, formatInfo, isKnownRulePath } from "./formats.js";
 import { isDirectoryScoped, parseGlobs } from "./glob.js";
 import { normalizeRuleWorkspace } from "./normalize.js";
 import { estimateTokens } from "./tokens.js";
@@ -23,18 +23,18 @@ interface Rule extends Settings {
 }
 
 const windModes = { always: "always_on", glob: "glob", manual: "manual", "model-decision": "model_decision" };
-const directoryFormats: AgentFormat[] = ["agents-md", "gemini-md"];
+const augmentModes = { always: "always_apply", glob: "agent_requested", manual: "manual", "model-decision": "agent_requested" };
 
 function slugify(value: string): string {
   const slug = value.toLowerCase().replace(/[^\p{L}\p{N}]+/gu, "-").replace(/^-|-$/g, "");
   // Reserved Markdown basenames would override folder-based format detection.
-  if (["agents", "claude", "gemini", "skill", "copilot-instructions"].includes(slug)) return slug + "-rules";
+  if (isKnownRulePath(slug + ".md")) return slug + "-rules";
   return slug || "rules";
 }
 
 function stem(doc: NormalizedRuleDoc): string {
   const filename = doc.path.split("/").at(-1)!;
-  return doc.skillName ?? (doc.title !== filename ? doc.title : filename.replace(/(?:\.instructions)?\.mdc?$/i, ""));
+  return doc.skillName ?? (doc.title !== filename ? doc.title : filename.replace(/(?:\.instructions)?\.md[cr]?$/i, ""));
 }
 
 function sameScope(a: Settings, b: Settings): boolean {
@@ -123,21 +123,22 @@ function directoryScope(settings: Settings): string | undefined {
 }
 
 function destination(target: AgentFormat, rule: Rule, slug: string, merge: boolean): string {
-  const info = formatInfo(target);
+  const { defaultPath } = formatInfo(target);
   const directory = directoryScope(rule);
-  const inherit = directoryFormats.includes(target) || (rule.inheritedClaude && target === "claude-md");
-  if (inherit && directory && !merge) return directory + "/" + info.defaultPath;
+  if (!merge && directory && (target !== "claude-md" || rule.inheritedClaude) &&
+      isDirectoryScoped({ format: target, directory })) {
+    const scopedPath = directory + "/" + defaultPath;
+    // AGENTS.md in .dsh or .junie would switch clients on re-import.
+    if (detectAgentFormat(scopedPath) === target) return scopedPath;
+  }
   switch (target) {
-    case "agents-md": case "gemini-md": return info.defaultPath;
-    case "claude-md": return rule.globs.length && !merge ? ".claude/rules/" + slug + ".md" : info.defaultPath;
-    case "copilot": return rule.globs.length && !merge ? ".github/instructions/" + slug + ".instructions.md" : info.defaultPath;
-    case "cursor-mdc": return ".cursor/rules/" + slug + ".mdc";
-    case "windsurf": return ".windsurf/rules/" + slug + ".md";
-    case "trae": return ".trae/rules/" + slug + ".md";
-    case "kiro": return ".kiro/steering/" + slug + ".md";
-    case "cline": return merge ? ".clinerules" : ".clinerules/" + slug + ".md";
+    case "claude-md": return rule.globs.length && !merge ? ".claude/rules/" + slug + ".md" : defaultPath;
+    case "copilot": return rule.globs.length && !merge ? ".github/instructions/" + slug + ".instructions.md" : defaultPath;
+    case "cline": if (merge) return ".clinerules"; break;
     case "skill-md": return ".agents/skills/" + slug + "/SKILL.md";
   }
+  // Only folder-based formats with a rules.md or rules.mdc template get a per-rule filename.
+  return defaultPath.replace(/\/rules(?=\.mdc?$)/, "/" + slug);
 }
 
 function groupRules(rules: Rule[], { target, merge = false }: ConvertRuleOptions) {
@@ -159,24 +160,30 @@ function groupRules(rules: Rule[], { target, merge = false }: ConvertRuleOptions
 function nativeSettings(target: AgentFormat, path: string, source: Settings, title: string, slug: string): Settings {
   const { trigger, globs } = source;
   const description = source.description;
-  if (path.endsWith("/" + formatInfo(target).defaultPath) && (directoryFormats.includes(target) || target === "claude-md")) {
+  if (path.endsWith("/" + formatInfo(target).defaultPath)) {
     return { trigger: "glob", globs: [path.slice(0, path.lastIndexOf("/")) + "/**"] };
   }
   switch (target) {
-    case "agents-md": case "gemini-md": case "cline": return { trigger: "always", globs: [] };
     case "copilot": case "claude-md":
       return path === formatInfo(target).defaultPath ? { trigger: "always", globs: [] } :
         { trigger: "glob", globs };
-    case "cursor-mdc": case "trae":
+    case "cursor-mdc": case "trae": case "comate":
       if (trigger === "manual") return { trigger, globs: [] };
       if (trigger === "model-decision") return { trigger, globs: [], description: description ?? title };
       return { trigger, globs, description };
     case "kiro": return { trigger: trigger === "model-decision" ? "manual" : trigger, globs };
-    case "windsurf": return { trigger, globs, description };
+    case "windsurf": case "antigravity": case "qoder": return { trigger, globs, description };
+    case "augment":
+      // The same type represents a scoped rule with globs and a model decision without them.
+      return {
+        trigger: augmentModes[trigger] === "agent_requested" ? (globs.length ? "glob" : "model-decision") : trigger,
+        globs, description,
+      };
     case "skill-md": return {
       trigger: globs.length ? "glob" : "model-decision", globs, description: description ?? title,
       skillName: source.skillName ?? slug,
     };
+    default: return { trigger: "always", globs: [] };
   }
 }
 
@@ -184,15 +191,16 @@ function renderHeader(target: AgentFormat, settings: Settings, annotation?: stri
   const { trigger, globs, description, skillName } = settings;
   const fields: Record<string, unknown> = {};
   switch (target) {
-    case "cursor-mdc": case "trae":
+    case "cursor-mdc": case "trae": case "comate":
       fields.description = description ?? "";
       fields.globs = globs;
       fields.alwaysApply = trigger === "always";
       break;
     case "claude-md": if (globs.length) fields.paths = globs; break;
     case "copilot": if (globs.length) fields.applyTo = globs.join(", "); break;
-    case "windsurf":
-      fields.trigger = windModes[trigger];
+    case "windsurf": case "antigravity": case "qoder": case "augment":
+      if (target === "augment") fields.type = augmentModes[trigger];
+      else fields.trigger = windModes[trigger];
       fields.globs = globs;
       fields.description = description ?? "";
       break;

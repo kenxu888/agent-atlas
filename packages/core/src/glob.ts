@@ -169,7 +169,10 @@ export interface RuleScopeEvaluation {
 }
 
 export function isDirectoryScoped(doc: Pick<Scope, "format" | "directory">): boolean {
-  return doc.format === "agents-md" || doc.format === "gemini-md" ||
+  return (doc.format === "agents-md" && !/(^|\/)\.agent-atlas\/rules(?:\/|$)/i.test(doc.directory)) ||
+    doc.format === "gemini-md" ||
+    doc.format === "qwen-code" || doc.format === "crush" ||
+    (doc.format === "workbuddy" && !/(^|\/)\.codebuddy(?:$|\/rules(?:\/|$))/i.test(doc.directory)) ||
     (doc.format === "claude-md" && !/(^|\/)\.claude\/rules(?:\/|$)/i.test(doc.directory));
 }
 

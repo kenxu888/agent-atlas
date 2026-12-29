@@ -1,6 +1,6 @@
 /// <reference types="vitest/importMeta" />
 import {
-  evaluateRuleScope, matchGlob, matchGlobs, matchRuleScope, normalizeRuleFile, parseGlobs, validateGlob,
+  evaluateRuleScope, isDirectoryScoped, matchGlob, matchGlobs, matchRuleScope, normalizeRuleFile, parseGlobs, validateGlob,
 } from "../src/index.js";
 
 const { it, expect } = import.meta.vitest!;
@@ -60,7 +60,7 @@ it("avoids expanding the Cartesian product of alternatives", () => {
   expect(matchGlob(pattern, "a".repeat(39) + ".md")).toBe(false);
 });
 
-it.each(["AGENTS.md", "AGENTS.override.md", "CLAUDE.md", "CLAUDE.local.md", "GEMINI.md"])(
+it.each(["AGENTS.md", "AGENTS.override.md", "CLAUDE.md", "CLAUDE.local.md", "GEMINI.md", "CODEBUDDY.md", "QWEN.md", "CRUSH.md"])(
   "inherits by complete directory segments for %s", name => {
     const doc = normalizeRuleFile({ path: "apps/web/" + name, content: "" });
     expect(matchRuleScope(doc, "apps/web/src/main.ts")).toBe(true);
@@ -68,6 +68,14 @@ it.each(["AGENTS.md", "AGENTS.override.md", "CLAUDE.md", "CLAUDE.local.md", "GEM
     expect(matchRuleScope({ ...doc, directory: "" }, "docs/intro.md")).toBe(true);
   },
 );
+
+it.each([
+  ".codebuddy/rules.md", ".codebuddy/rules/guide.md", ".hermes/SOUL.md", ".dsh/AGENTS.md",
+  ".junie/AGENTS.md", ".junie/guidelines/guide.md", ".kilocode/rules/test.md", ".amazonq/rules/test.md",
+])("does not restrict %s to its configuration directory", path => {
+  const doc = normalizeRuleFile({ path, content: "" });
+  expect(evaluateRuleScope(doc, "src/main.ts")).toEqual({ matched: true, reason: "always", matchedGlobs: [] });
+});
 
 it("uses frontmatter globs relative to the project for Claude rules", () => {
   const doc = normalizeRuleFile({ path: ".claude/rules/test.md", content: "---\npaths: [src/**, !src/gen/**]\n---" });
@@ -142,4 +150,13 @@ it("distinguishes directory inheritance from global always-on rules", () => {
   const always = { ...manual, trigger: "always" as const, globs: ["docs/**"] };
   expect(matchRuleScope(always, "main.ts")).toBe(true);
   expect(evaluateRuleScope(always, "main.ts")).toEqual(global);
+});
+
+it("treats the Agent Atlas source rules directory as global", () => {
+  const doc = normalizeRuleFile({ path: ".agent-atlas/rules/base.md", content: "# Shared\nUse pnpm." });
+  expect(doc.format).toBe("agents-md");
+  expect(isDirectoryScoped(doc)).toBe(false);
+  expect(evaluateRuleScope(doc, "src/index.ts")).toEqual({
+    matched: true, reason: "always", matchedGlobs: [],
+  });
 });

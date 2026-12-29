@@ -1,7 +1,7 @@
 /// <reference types="vitest/importMeta" />
 import {
   AGENT_FORMATS, convertRuleFiles, convertRuleWorkspace, detectAgentFormat, estimateTokens,
-  normalizeRuleFile, normalizeRuleWorkspace, type AgentFormat, type RuleFileInput,
+  formatInfo, isKnownRulePath, normalizeRuleFile, normalizeRuleWorkspace, type AgentFormat, type RuleFileInput,
 } from "../src/index.js";
 
 const { describe, it, expect } = import.meta.vitest!;
@@ -19,12 +19,27 @@ const fixtures: Record<AgentFormat, RuleFileInput> = {
   windsurf: example(".windsurf/rules/web.md", "trigger: model_decision\ndescription: Layout"),
   cline: example(".roo/rules/base.md"),
   "gemini-md": example("GEMINI.md"),
+  antigravity: example(".agents/rules/ui.md", "trigger: glob\ndescription: UI\nglobs: " + JSON.stringify(patterns)),
   trae: example(".trae/rules/web.md", "description: Test\nglobs: [app/**]\nalwaysApply: false"),
   kiro: example(".kiro/steering/safe.md", "inclusion: manual"),
+  workbuddy: example("apps/web/CODEBUDDY.md"),
+  hermes: example(".hermes/SOUL.md"),
+  "deepseek-dsh": example(".dsh/AGENTS.md"),
+  "qwen-code": example("packages/tools/QWEN.md"),
+  qoder: example(".lingma/rules/db.md", "trigger: manual\ndescription: Database\nglobs: [db/**]"),
+  comate: example(".comate/rules/test.mdr", "description: Tests\nglobs: [tests/**]\nalwaysApply: true"),
+  junie: example(".junie/AGENTS.md"),
+  augment: example(".augment/rules/checks.mdc", "type: agent_requested\ndescription: Check changes"),
+  "kilo-code": example(".kilocode/rules/base.md"),
+  zed: example(".rules"),
+  goose: example(".goosehints"),
+  crush: example("apps/mobile/CRUSH.md"),
+  "amazon-q": example(".amazonq/rules/main.md"),
   "skill-md": example("tools/design/SKILL.md", "name: design\ndescription: Design tools\ntriggers: [ui/**]"),
 };
 
 const formats = AGENT_FORMATS.map(meta => meta.id);
+const plainFormats = formats.filter(id => !formatInfo(id).supportsFrontmatter);
 const pairs = formats.flatMap(source => formats.map(target => [source, target] as const));
 
 it.each(["agents-md", "kiro"] as const)("can omit recovery metadata for %s without dropping warnings or native fields", target => {
@@ -62,7 +77,12 @@ it("keeps the requested attribution independent of metadata preservation", () =>
 const convertBack = (file: RuleFileInput, target: AgentFormat) =>
   convertRuleFiles([{ path: file.path, content: file.content }], { target }).files[0]!;
 
-describe("all ten clients in both directions", () => {
+describe("24 × 24 client round trips", () => {
+  it("covers 576 distinct ordered pairs including self-conversions", () => {
+    expect(new Set(pairs.map(([source, target]) => source + "/" + target)).size).toBe(576);
+    expect(Object.keys(fixtures).sort()).toEqual([...formats].sort());
+  });
+
   it.each(pairs)("%s → %s → source", (source, target) => {
     const input = fixtures[source];
     const original = normalizeRuleFile(input);
@@ -72,6 +92,7 @@ describe("all ten clients in both directions", () => {
     expect(result.files).toHaveLength(1);
     const file = result.files[0]!;
     expect(file.format).toBe(target);
+    expect(isKnownRulePath(file.path)).toBe(true);
     expect(detectAgentFormat(file.path)).toBe(target);
     expect(file.content).toContain(body);
     expect(file.tokens).toBe(estimateTokens(file.content));
@@ -79,30 +100,40 @@ describe("all ten clients in both directions", () => {
     const native = normalizeRuleFile({ path: file.path, content: file.content });
     expect(native.diagnostics).toEqual([]);
     expect(native.directives.map(d => d.value)).toEqual(["zh", "pnpm"]);
-    if (original.trigger === "glob" && !["agents-md", "gemini-md", "cline"].includes(target)) {
+    if (original.trigger === "glob" && formatInfo(target).supportsGlobs) {
       expect(native.trigger).toBe("glob");
       expect(native.globs).toEqual(original.globs);
     }
+    if (!formatInfo(target).supportsFrontmatter) expect(native.frontmatter).toBeUndefined();
     const back = convertBack(file, source);
     expect(detectAgentFormat(back.path)).toBe(source);
     const restored = normalizeRuleFile({ path: back.path, content: back.content });
+    expect(restored.diagnostics).toEqual([]);
     expect(restored.body).toBe(original.body);
     expect(restored.trigger).toBe(original.trigger);
     expect(restored.globs).toEqual(original.globs);
     expect(restored.description).toBe(original.description);
     expect(restored.skillName).toBe(original.skillName);
-    if (source === "agents-md") expect(back.path).toBe(input.path);
+    if (["agents-md", "gemini-md", "workbuddy", "qwen-code", "crush"].includes(source)) {
+      expect(back.path).toBe(input.path);
+    }
   });
 });
 
-it.each(["agents-md", "gemini-md", "cline"] as const)("reports scope loss for %s in both languages", target => {
-  const result = convertRuleFiles([fixtures["cursor-mdc"]], { target });
-  expect(result.notes).toHaveLength(1);
-  expect(result.notes[0]).toMatchObject({
-    file: fixtures["cursor-mdc"].path, severity: "warning",
-    message: expect.stringMatching(/glob/i), messageZh: expect.stringMatching(/范围/),
-  });
-  expect(result.files[0]?.content).toContain(body);
+it.each(plainFormats)("reports scope loss for %s in both languages and optionally retains metadata", target => {
+  for (const input of [fixtures["cursor-mdc"], fixtures.qoder, fixtures.augment]) {
+    const original = normalizeRuleFile(input);
+    const result = convertRuleFiles([input], { target, preserveMetadata: true });
+    expect(result.notes).toHaveLength(1);
+    expect(result.notes[0]).toMatchObject({
+      file: input.path, severity: "warning",
+      message: expect.stringContaining(original.trigger), messageZh: expect.stringMatching(/范围/),
+    });
+    expect(result.files[0]?.content).toContain(body + "\n<!-- agent-atlas ");
+    const clean = convertRuleFiles([input], { target, preserveMetadata: false });
+    expect(clean.files[0]?.content).toBe(body);
+    expect(clean.notes).toEqual(result.notes);
+  }
 });
 
 it("emits the native fields and directories without losing quoted text", () => {
@@ -111,21 +142,90 @@ it("emits the native fields and directories without losing quoted text", () => {
   const description = 'A # heading: "demo"';
   expect(to("cursor-mdc").frontmatter?.data).toEqual({ description, globs: patterns, alwaysApply: false });
   expect(to("trae").frontmatter?.data).toEqual({ description, globs: patterns, alwaysApply: false });
+  expect(to("comate").frontmatter?.data).toEqual({ description, globs: patterns, alwaysApply: false });
   expect(to("claude-md").frontmatter?.data).toEqual({ paths: patterns });
   expect(to("copilot").frontmatter?.data).toEqual({ applyTo: patterns.join(", ") });
   expect(to("windsurf").frontmatter?.data).toEqual({ trigger: "glob", description, globs: patterns });
+  expect(to("antigravity").frontmatter?.data).toEqual({ trigger: "glob", description, globs: patterns });
+  expect(to("qoder").frontmatter?.data).toEqual({ trigger: "glob", description, globs: patterns });
+  expect(to("augment").frontmatter?.data).toEqual({ type: "agent_requested", description, globs: patterns });
   expect(to("kiro").frontmatter?.data).toEqual({ inclusion: "fileMatch", fileMatchPattern: patterns.join(", ") });
   expect(to("skill-md").frontmatter?.data).toEqual({ name: "project-rules", description, globs: patterns });
   expect(to("skill-md").path).toBe(".agents/skills/project-rules/SKILL.md");
+});
+
+it.each([
+  ["always", "always_on", "always_apply"],
+  ["glob", "glob", "agent_requested"],
+  ["model-decision", "model_decision", "agent_requested"],
+  ["manual", "manual", "manual"],
+] as const)("writes %s natively for the four new frontmatter formats without recovery comments", (trigger, mode, type) => {
+  const globs = trigger === "glob" ? patterns : [];
+  const description = trigger === "manual" ? "" : "Frontend";
+  const input = example(".windsurf/rules/web.md",
+    "trigger: " + mode + "\nglobs: " + JSON.stringify(globs) + "\ndescription: " + JSON.stringify(description));
+  const fields = {
+    antigravity: { trigger: mode, globs, description },
+    qoder: { trigger: mode, globs, description },
+    comate: { alwaysApply: trigger === "always", globs, description },
+    augment: { type, globs, description },
+  };
+  for (const target of ["antigravity", "qoder", "comate", "augment"] as const) {
+    const result = convertRuleFiles([input], { target, preserveMetadata: false });
+    expect(result.notes).toEqual([]);
+    const { path, content } = result.files[0]!;
+    expect(content).not.toContain("agent-atlas");
+    const doc = normalizeRuleFile({ path, content });
+    expect(doc.frontmatter?.data).toEqual(fields[target]);
+    expect(doc).toMatchObject({ format: target, trigger, globs, body, diagnostics: [] });
+  }
+});
+
+it("recovers an explicit model decision with globs after exporting a scoped Augment rule", () => {
+  const input = example(".qoder/rules/ui.md", "trigger: model_decision\nglobs: [ui/**]\ndescription: Review");
+  const result = convertRuleFiles([input], { target: "augment" });
+  const file = result.files[0]!;
+  expect(normalizeRuleFile(file)).toMatchObject({ trigger: "glob", globs: ["ui/**"] });
+  expect(result.notes[0]?.severity).toBe("warning");
+  expect(normalizeRuleFile(convertBack(file, "qoder"))).toMatchObject({
+    trigger: "model-decision", globs: ["ui/**"], description: "Review", body,
+  });
+  const edited = { ...file, content: file.content.replace("type: agent_requested", "type: manual") };
+  expect(normalizeRuleFile(convertBack(edited, "qoder")).trigger).toBe("manual");
 });
 
 it("uses directory scopes without broadening them", () => {
   const src = fixtures["agents-md"];
   expect(convertBack(src, "agents-md").path).toBe(src.path);
   expect(convertBack(src, "gemini-md").path).toBe("apps/web/GEMINI.md");
+  expect(convertBack(src, "workbuddy").path).toBe("apps/web/CODEBUDDY.md");
+  expect(convertBack(src, "qwen-code").path).toBe("apps/web/QWEN.md");
+  expect(convertBack(src, "crush").path).toBe("apps/web/CRUSH.md");
   expect(normalizeRuleFile(convertBack(src, "claude-md")).frontmatter?.data.paths).toEqual(["apps/web/**"]);
   expect(convertBack(src, "copilot").path).toMatch(/^\.github\/instructions\/.+\.instructions\.md$/);
   expect(normalizeRuleFile(convertBack(src, "cursor-mdc")).globs).toEqual(["apps/web/**"]);
+});
+
+it.each([".dsh", ".junie"])("keeps Codex output recognizable for a glob under %s", directory => {
+  const pattern = directory + "/**";
+  const input = example("test.mdr", "globs: [" + pattern + "]");
+  const result = convertRuleFiles([input], { target: "agents-md" });
+  expect(result.files[0]?.path).toBe("AGENTS.md");
+  expect(result.notes[0]?.severity).toBe("warning");
+  expect(normalizeRuleFile(convertBack(result.files[0]!, "comate")).globs).toEqual([pattern]);
+});
+
+it("keeps Agent Atlas source rules global when converting to Cursor", () => {
+  const input = { path: ".agent-atlas/rules/base.md", content: "# Shared\nUse pnpm." };
+  const output = convertBack(input, "cursor-mdc");
+  expect(output.path).toBe(".cursor/rules/shared.mdc");
+  expect(output.content).not.toContain(".agent-atlas/rules/**");
+  expect(normalizeRuleFile(output)).toMatchObject({ trigger: "always", globs: [] });
+});
+
+it.each(["CODEBUDDY", "QWEN", "CRUSH", "SOUL"])("avoids reserved filenames for the heading %s", title => {
+  const file = convertBack({ path: "AGENTS.md", content: "# " + title }, "antigravity");
+  expect(detectAgentFormat(file.path)).toBe("antigravity");
 });
 
 it.each([
